@@ -11,6 +11,7 @@
     "test:baseline": "node scripts/test-baseline.mjs",
     "test:center-analysis:site": "node scripts/test-center-analysis-site.mjs",
     "test:center-analysis:contracts": "node scripts/test-center-analysis-contracts.mjs",
+    "test:analytics-visit-parity": "node scripts/test-analytics-visit-parity.mjs",
     "test:center-analysis:metrics": "node scripts/test-center-analysis-metrics.mjs",
     "test:center-analysis:repository": "node scripts/test-center-analysis-repository.mjs",
     "test:center-analysis:initiative": "node scripts/test-center-visit-initiative-sql.mjs",

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import { transform } from 'esbuild';
 import * as dates from 'date-fns';
+import { buildAnalyticsVisitFacts, isVisitGuest, visitUserGroup, kstChartDate } from '../src/utils/analyticsVisitFacts.js';
 import { isStaffProfile } from '../supabase/functions/_shared/staffRoles.mjs';
 import { calculateStatistics, calculateVisitStatistics, calculateProgramStatistics } from '../supabase/functions/_shared/operationStatistics/aggregate.mjs';
 import { periodWindow, validateRequest } from '../supabase/functions/_shared/operationStatistics/policy.mjs';
@@ -166,14 +167,15 @@ try {
         const sessions = context.sessionsFn(eligible, users, locations, window.startDay, window.startDay);
         assert.equal(sessions.length, calculateVisitStatistics({ logs: eligible, users, staff, locations, window, now }).visits.visit_sessions);
     });
-    await check('existing web space visits and measured minutes agree', () => {
-        const context = vm.createContext({ ...dates, console, buildOperationProgramStats: () => ({}), supabase: {}, isCurrentProgramAttendee: () => false });
-        for (const file of ['src/utils/userUtils.js', 'src/utils/dateUtils.js', 'src/utils/visitUtils.js', 'src/utils/analyticsUtils.js']) vm.runInContext(fs.readFileSync(file, 'utf8').replace(/^import .*;\r?\n/gm, '').replaceAll('export const ', 'const '), context);
+    await check('web center totals use visit sessions, not the sum of space visits', () => {
+        const context = vm.createContext({ ...dates, console, buildAnalyticsVisitFacts, isVisitGuest, visitUserGroup, kstChartDate, buildOperationProgramStats: () => ({}), supabase: {}, isCurrentProgramAttendee: () => false });
+        for (const file of ['src/utils/userUtils.js', 'src/utils/analyticsUtils.js']) vm.runInContext(fs.readFileSync(file, 'utf8').replace(/^import .*;\r?\n/gm, '').replaceAll('export const ', 'const '), context);
         vm.runInContext('globalThis.analyticsFn = processAnalyticsData;', context);
         const eligible = logs.filter(row => row.user_id === users[0].id);
         const web = context.analyticsFn(eligible, locations, users, new Date('2026-10-06T12:00:00Z'), 'DAILY');
         const core = calculateVisitStatistics({ logs: eligible, users, staff, locations, window, now });
-        assert.equal(web.totalVisits, core.visits.member_space_visits);
+        assert.equal(web.totalVisits, core.visits.visit_sessions);
+        assert.equal(web.roomAnalysis.reduce((sum, room) => sum + room.visitCount, 0), core.visits.member_space_visits);
         assert.equal(web.totalDurationSplit.student, core.duration.recorded_minutes);
         assert.equal(web.uniqueUsers, core.visits.member_unique_visitors);
     });

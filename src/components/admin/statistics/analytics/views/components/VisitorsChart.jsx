@@ -4,7 +4,7 @@ import { ResponsiveContainer, PieChart, Pie, Cell } from 'recharts';
 const PIE_COLORS = ['#3B82F6', '#8B5CF6', '#10B981', '#F59E0B', '#EF4444', '#EC4899', '#06B6D4', '#6366F1', '#14B8A6', '#F97316'];
 
 const VisitorsChart = ({ spaceData, setSelectedRoomDetails }) => {
-    const totalVisitors = spaceData.roomAnalysis.reduce((acc, r) => acc + r.uniqueUsers, 0);
+    const roomVisitorSum = spaceData.roomAnalysis.reduce((acc, r) => acc + r.uniqueUsers, 0);
 
     const roomSplits = spaceData.roomAnalysis.map(r => {
         const students = r.userDetails?.filter(u => u.group !== '졸업생' && u.group !== '일반인' && u.group !== '게스트').length || 0;
@@ -18,7 +18,7 @@ const VisitorsChart = ({ spaceData, setSelectedRoomDetails }) => {
         const radius = innerRadius + (outerRadius - innerRadius) * 0.5;
         const x = cx + radius * Math.cos(-midAngle * RADIAN);
         const y = cy + radius * Math.sin(-midAngle * RADIAN);
-        const pct = totalVisitors > 0 ? Math.round(value / totalVisitors * 100) : 0;
+        const pct = roomVisitorSum > 0 ? Math.round(value / roomVisitorSum * 100) : 0;
         if (pct < 8) return null;
         return (
             <text x={x} y={y} fill="white" textAnchor="middle" dominantBaseline="central" style={{ fontSize: '11px', fontWeight: 900 }}>
@@ -31,9 +31,10 @@ const VisitorsChart = ({ spaceData, setSelectedRoomDetails }) => {
         <div className="bg-white p-5 md:p-6 rounded-xl shadow-sm border border-gray-100">
             <div className="flex items-baseline justify-between mb-4">
                 <h3 className="text-base md:text-lg font-black text-gray-800">공간별 방문자 수</h3>
-                <span className="text-xl md:text-2xl font-black text-blue-600">{totalVisitors}<span className="text-xs font-bold text-gray-400 ml-0.5">명</span></span>
+                <span className="text-xl md:text-2xl font-black text-blue-600">{spaceData.uniqueUsers}<span className="text-xs font-bold text-gray-400 ml-0.5">명</span></span>
             </div>
 
+            <p className="mb-3 text-xs text-gray-500">상단은 전체 고유 방문자 수예요. 여러 공간을 이용하면 공간별 수치에는 각각 포함돼요.</p>
             <div className="flex items-center gap-4">
                 {/* Donut */}
                 <div className="w-36 h-36 md:w-44 md:h-44 shrink-0">
@@ -66,10 +67,10 @@ const VisitorsChart = ({ spaceData, setSelectedRoomDetails }) => {
                 <div className="flex-1 space-y-2 min-w-0">
                     {spaceData.roomAnalysis.map((r, i) => {
                         const split = roomSplits[i];
-                        const pct = totalVisitors > 0 ? Math.round(r.uniqueUsers / totalVisitors * 100) : 0;
+                        const pct = roomVisitorSum > 0 ? Math.round(r.uniqueUsers / roomVisitorSum * 100) : 0;
                         return (
                             <button
-                                key={r.name}
+                                key={r.id}
                                 onClick={() => setSelectedRoomDetails(r)}
                                 className="w-full text-left p-2.5 md:p-3 rounded-xl border border-gray-100 hover:border-blue-200 hover:shadow-md transition-all group"
                             >

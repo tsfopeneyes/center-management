@@ -1,7 +1,7 @@
 import { buildOperationProgramStats } from './operationProgramStats';
 import { supabase } from '../supabaseClient';
-import { format, startOfDay, endOfDay, startOfWeek, endOfWeek, startOfMonth, endOfMonth, startOfYear, endOfYear, eachDayOfInterval, isSameDay, parseISO, differenceInMinutes, eachHourOfInterval, eachMonthOfInterval } from 'date-fns';
-import { aggregateVisitSessions } from './visitUtils';
+import { format, startOfDay, endOfDay, startOfWeek, endOfWeek, startOfMonth, endOfMonth, startOfYear, endOfYear, eachDayOfInterval, parseISO, eachHourOfInterval, eachMonthOfInterval } from 'date-fns';
+import { buildAnalyticsVisitFacts, isVisitGuest, visitUserGroup, kstChartDate } from './analyticsVisitFacts.js';
 import { isAdminOrStaff } from './userUtils';
 import { isCurrentProgramAttendee } from '../features/programs/application/responseState.js';
 
@@ -63,14 +63,6 @@ export const isConsecutiveWorkingDay = (prevDate, currDate) => {
 export const processAnalyticsData = (logs, locations, users, date, type, visitNotes = [], checkoutSurveyEntries = [], legacyVisitSurveys = []) => {
     const { start, end } = getPeriodRange(date, type);
 
-    const adminIds = new Set(users.filter(isAdminOrStaff).map(u => u.id));
-
-    const filteredLogs = logs.filter(l => {
-        if (adminIds.has(l.user_id)) return false;
-        const d = new Date(l.created_at);
-        return d >= start && d <= end;
-    });
-
     const visitNotesMap = new Map();
     if (visitNotes && visitNotes.length > 0) {
         visitNotes.forEach(vn => {
@@ -104,10 +96,9 @@ export const processAnalyticsData = (logs, locations, users, date, type, visitNo
         });
 
     const userMap = new Map(users.map(u => [u.id, u]));
-    const locationMap = new Map(locations.map(loc => [loc.id, { 
+    const locationMap = new Map(locations.map(loc => [String(loc.id), {
         ...loc, 
         studentDurations: new Map(), 
-        guestCount: 0,
         purposeCounts: {
             '개인 할 일': 0,
             '프로그램 참여': 0,
@@ -118,125 +109,47 @@ export const processAnalyticsData = (logs, locations, users, date, type, visitNo
         processedUserDatesForPurposes: new Set()
     }]));
 
-    // Calculate Core Space Metrics Using Unified Sessions
-    const sessions = aggregateVisitSessions(logs, users, locations, format(start, 'yyyy-MM-dd'), format(end, 'yyyy-MM-dd'));
-
-    // Reconstruct studentDurations map using the generated sessions
-    sessions.forEach(session => {
-        const userId = session.userId;
-        const user = userMap.get(userId);
-        const isGuestOrUnregistered = user?.user_group === '게스트' || user?.user_group === '미가입';
-        
-        const durationLogs = session.rawLogs;
-
-        let currentLocId = session.rawLogs[0]?.location_id;
-        let segmentStart = new Date(session.rawLogs[0].created_at);
-        const locIdsVisited = new Set();
-        if (currentLocId) locIdsVisited.add(currentLocId);
-
-        const validVisitLocs = new Set();
-
-        durationLogs.forEach((log) => {
-            if (log.type === 'MOVE') {
-                const logTime = new Date(log.created_at);
-                const duration = differenceInMinutes(logTime, segmentStart);
-
-                if (duration > 0 && currentLocId && locationMap.has(currentLocId)) {
-                    const loc = locationMap.get(currentLocId);
-                    if (!loc.studentDurations.has(userId)) loc.studentDurations.set(userId, { duration: 0, count: 0 });
-                    loc.studentDurations.get(userId).duration += duration;
-                    validVisitLocs.add(currentLocId);
+    const { sessions, summary: visitSummary } = buildAnalyticsVisitFacts(
+        logs, users, locations, format(start, 'yyyy-MM-dd'), format(end, 'yyyy-MM-dd')
+    );
+    const metricFor = (loc, userId) => {
+        if (!loc.studentDurations.has(userId)) loc.studentDurations.set(userId, { duration: 0, count: 0 });
+        return loc.studentDurations.get(userId);
+    };
+    for (const session of sessions) {
+        const userId = session.user.id;
+        const key = userId + '_' + session.day;
+        const surveyPurposes = session.log_ids.map(id => surveyAnswersByVisit.get(String(id))).find(Boolean)
+            || surveyAnswersByUserDate.get(key);
+        const note = visitNotesMap.get(key);
+        const purposes = surveyPurposes || (note ? note.split(',').map(value => value.trim()).filter(Boolean) : []);
+        for (const locId of session.location_ids) {
+            const loc = locationMap.get(locId);
+            metricFor(loc, userId).count++;
+            if (!loc.processedUserDatesForPurposes.has(key)) {
+                loc.processedUserDatesForPurposes.add(key);
+                for (const purpose of new Set(purposes.length ? purposes : ['미선택'])) {
+                    loc.purposeCounts[purpose] = (loc.purposeCounts[purpose] || 0) + 1;
                 }
-
-                currentLocId = log.location_id;
-                segmentStart = logTime;
-                
-                if (currentLocId) locIdsVisited.add(currentLocId);
-            }
-        });
-
-        // Handle the final segment of the session (up to checkout)
-        const lastLog = durationLogs[durationLogs.length - 1];
-        const lastLogTime = new Date(lastLog.created_at);
-        // If the session has a checkout, calculate remaining time for the final segment
-        if (lastLog.type === 'CHECKOUT') {
-            const duration = differenceInMinutes(lastLogTime, segmentStart);
-            if (duration > 0 && currentLocId && locationMap.has(currentLocId)) {
-                const loc = locationMap.get(currentLocId);
-                if (!loc.studentDurations.has(userId)) loc.studentDurations.set(userId, { duration: 0, count: 0 });
-                loc.studentDurations.get(userId).duration += duration;
-                validVisitLocs.add(currentLocId);
             }
         }
-        
-        // Count visit for locations visited in this session
-        locIdsVisited.forEach(locId => {
-            if (validVisitLocs.has(locId) || isGuestOrUnregistered) {
-                if (locationMap.has(locId)) {
-                    const loc = locationMap.get(locId);
-                    if (!loc.studentDurations.has(userId)) loc.studentDurations.set(userId, { duration: 0, count: 0 });
-                    loc.studentDurations.get(userId).count++;
-                }
-            }
-        });
-        
-        // Map purposes to visited locations in this session
-        const surveyPurposes = session.rawLogs
-            .map(log => surveyAnswersByVisit.get(String(log.id)))
-            .find(Boolean) || surveyAnswersByUserDate.get(`${userId}_${session.date}`);
-        const purposeString = visitNotesMap.get(`${userId}_${session.date}`);
-        const purposes = surveyPurposes || (purposeString ? purposeString.split(',').map(s => s.trim()) : []);
-        if (purposes.length) {
-            locIdsVisited.forEach(locId => {
-                if (validVisitLocs.has(locId) || isGuestOrUnregistered) {
-                    const loc = locationMap.get(locId);
-                    if (loc) {
-                        const userDateLocKey = `${userId}_${session.date}_${locId}`;
-                        if (!loc.processedUserDatesForPurposes.has(userDateLocKey)) {
-                            loc.processedUserDatesForPurposes.add(userDateLocKey);
-                            purposes.forEach(p => {
-                                if (p === '') return;
-                                if (loc.purposeCounts[p] !== undefined) {
-                                    loc.purposeCounts[p]++;
-                                } else {
-                                    loc.purposeCounts[p] = 1;
-                                }
-                            });
-                        }
-                    }
-                }
-            });
-        } else {
-            // Count as '미선택' if no purpose string was found
-            locIdsVisited.forEach(locId => {
-                if (validVisitLocs.has(locId) || isGuestOrUnregistered) {
-                    const loc = locationMap.get(locId);
-                    if (loc) {
-                        const userDateLocKey = `${userId}_${session.date}_${locId}`;
-                        if (!loc.processedUserDatesForPurposes.has(userDateLocKey)) {
-                            loc.processedUserDatesForPurposes.add(userDateLocKey);
-                            loc.purposeCounts['미선택'] = (loc.purposeCounts['미선택'] || 0) + 1;
-                        }
-                    }
-                }
-            });
+        for (const segment of session.segments) {
+            metricFor(locationMap.get(segment.location_id), userId).duration += segment.minutes;
         }
-    });
-
-
+    }
 
     const roomAnalysis = Array.from(locationMap.values()).map(loc => {
         let totalDuration = 0;
         let visitCount = 0;
         const userDetailsList = [];
         let memberCount = 0;
-        let localGuestCount = loc.guestCount; // Start with legacy count
+        let localGuestCount = 0;
 
         loc.studentDurations.forEach((stats, uid) => {
             if (stats.count === 0) return; // Ignore if count is 0
 
             const user = userMap.get(uid);
-            const isGuest = user?.user_group === '게스트';
+            const isGuest = isVisitGuest(user);
             
             totalDuration += stats.duration;
             visitCount += stats.count;
@@ -249,150 +162,81 @@ export const processAnalyticsData = (logs, locations, users, date, type, visitNo
 
             userDetailsList.push({
                 name: user ? user.name : '알 수 없음',
-                group: user ? user.user_group : '-',
+                group: isGuest ? '게스트' : user ? user.user_group : '-',
                 count: stats.count,
                 duration: stats.duration
             });
         });
 
         return {
+            id: loc.id,
             name: loc.name,
             duration: totalDuration,
             visitCount,
             uniqueUsers: memberCount + localGuestCount,
             memberCount,
-            guestCount: localGuestCount, // Total guest sessions in this room
+            guestCount: localGuestCount, // Unique guests in this space
             userDetails: userDetailsList.sort((a, b) => b.duration - a.duration),
             purposeCounts: loc.purposeCounts
         };
     }).filter(r => r.visitCount > 0 || r.guestCount > 0 || r.duration > 0 || r.uniqueUsers > 0);
 
-    // 3. Member Ranking (Simplified O(N) approach)
-    const userCheckinCounts = new Map();
-    filteredLogs.forEach(l => {
-        if (l.type === 'CHECKIN' || l.type === 'MOVE') {
-            userCheckinCounts.set(l.user_id, (userCheckinCounts.get(l.user_id) || 0) + 1);
-        }
-    });
-
-    const memberRanking = users.map(u => ({
-        id: u.id,
-        name: u.name,
-        count: userCheckinCounts.get(u.id) || 0,
-        duration: 0
-    })).sort((a, b) => b.count - a.count);
-
-    // 4. Time Series
-    let interval;
-    if (type === 'DAILY') interval = eachHourOfInterval({ start, end });
-    else if (type === 'YEARLY') interval = eachMonthOfInterval({ start, end });
-    else interval = eachDayOfInterval({ start, end });
-
-    // Pre-group logs by time bucket to avoid O(I*N)
-    const logBuckets = new Map();
-    filteredLogs.forEach(log => {
-        const d = new Date(log.created_at);
-        let bucketKey;
-        if (type === 'DAILY') bucketKey = startOfDay(d).getTime() + d.getHours() * 3600000;
-        else if (type === 'YEARLY') bucketKey = startOfMonth(d).getTime();
-        else bucketKey = startOfDay(d).getTime();
-
-        if (!logBuckets.has(bucketKey)) logBuckets.set(bucketKey, []);
-        logBuckets.get(bucketKey).push(log);
-    });
-
-    const timeSeries = interval.map(point => {
-        const bucketKey = point.getTime();
-        const pLogs = logBuckets.get(bucketKey) || [];
-
-        return {
-            date: point.toISOString(),
-            visitCount: pLogs.filter(l => l.type === 'CHECKIN' || l.type === 'GUEST_ENTRY').length,
-            totalDuration: pLogs.reduce((acc, l) => acc + (l.duration || 0), 0)
-        };
-    });
-
-    // 5. Summaries
-    const actualUniqueUsers = new Set();
+    const visitCounts = new Map();
+    const timeBuckets = new Map();
     const totalDurationSplit = { student: 0, graduate: 0, guest: 0 };
-    const totalVisitsSplit = { student: 0, graduate: 0 };
-    const studentsSet = new Set();
-    const graduatesSet = new Set();
-    let guestSessionsCount = 0;
-
-    locationMap.forEach(loc => {
-        loc.studentDurations.forEach((stats, uid) => {
-            if (stats.count === 0) return; // Ignore if count is 0
-
-            const user = userMap.get(uid);
-            const isGuest = user?.user_group === '게스트';
-            const isGraduate = user?.user_group === '졸업생';
-
-            if (isGuest) {
-                totalDurationSplit.guest += stats.duration;
-                guestSessionsCount += stats.count;
-            } else if (isGraduate) {
-                actualUniqueUsers.add(uid);
-                totalDurationSplit.graduate += stats.duration;
-                totalVisitsSplit.graduate += stats.count;
-                graduatesSet.add(uid);
-            } else {
-                actualUniqueUsers.add(uid);
-                totalDurationSplit.student += stats.duration;
-                totalVisitsSplit.student += stats.count;
-                studentsSet.add(uid);
-            }
-        });
-    });
-
-    const totalMemberVisits = totalVisitsSplit.student + totalVisitsSplit.graduate;
-    
-    // Count total guest visits (sessions) across all locations
-    let totalGuestVisits = 0;
-    locationMap.forEach(loc => {
-        loc.studentDurations.forEach((stats, uid) => {
-            if (userMap.get(uid)?.user_group === '게스트') {
-                totalGuestVisits += stats.count;
-            }
-        });
-    });
-    
-    const totalGuests = totalGuestVisits;
-
-    // 4.5 Heatmap Data (Day of Week vs Hour of Day)
-    // 0: Sunday, 1: Monday, ..., 6: Saturday
-    // Hours: 0 to 23
+    const totalVisitsSplit = { student: 0, graduate: 0, guest: 0 };
+    const visitorSets = { student: new Set(), graduate: new Set(), guest: new Set() };
     const heatmapData = Array.from({ length: 7 }, () => Array(24).fill(0));
     let maxHeatmapValue = 0;
-
-    filteredLogs.forEach(log => {
-        if (log.type === 'CHECKIN' || log.type === 'GUEST_ENTRY') {
-            const d = new Date(log.created_at);
-            const day = d.getDay();
-            const hour = d.getHours();
-            heatmapData[day][hour]++;
-            if (heatmapData[day][hour] > maxHeatmapValue) {
-                maxHeatmapValue = heatmapData[day][hour];
-            }
-        }
-    });
+    const bucketKey = date => {
+        if (type === 'DAILY') return date.getHours();
+        if (type === 'YEARLY') return date.getMonth();
+        return format(date, 'yyyy-MM-dd');
+    };
+    for (const session of sessions) {
+        const group = visitUserGroup(session.user);
+        totalVisitsSplit[group]++;
+        visitorSets[group].add(session.person);
+        totalDurationSplit[group] += session.recorded_minutes;
+        const counts = visitCounts.get(session.user.id) || { count: 0, duration: 0 };
+        counts.count++;
+        counts.duration += session.recorded_minutes;
+        visitCounts.set(session.user.id, counts);
+        const when = kstChartDate(session.started_at);
+        const key = bucketKey(when);
+        const bucket = timeBuckets.get(key) || { visitCount: 0, totalDuration: 0 };
+        bucket.visitCount++;
+        bucket.totalDuration += session.recorded_minutes;
+        timeBuckets.set(key, bucket);
+        maxHeatmapValue = Math.max(maxHeatmapValue, ++heatmapData[when.getDay()][when.getHours()]);
+    }
+    const interval = type === 'DAILY' ? eachHourOfInterval({ start, end })
+        : type === 'YEARLY' ? eachMonthOfInterval({ start, end }) : eachDayOfInterval({ start, end });
+    const timeSeries = interval.map(point => ({
+        date: point.toISOString(),
+        ...(timeBuckets.get(bucketKey(point)) || { visitCount: 0, totalDuration: 0 })
+    }));
+    const memberRanking = users.map(user => ({
+        id: user.id, name: user.name, ...(visitCounts.get(user.id) || { count: 0, duration: 0 })
+    })).sort((a, b) => b.count - a.count);
+    const uniqueUsersSplit = Object.fromEntries(Object.entries(visitorSets).map(([key, set]) => [key, set.size]));
 
     return {
         roomAnalysis,
         memberRanking,
         timeSeries,
-        totalVisits: totalMemberVisits,
-        totalGuests,
-        uniqueUsers: actualUniqueUsers.size,
+        totalVisits: visitSummary.visit_sessions,
+        totalGuests: totalVisitsSplit.guest,
+        uniqueUsers: visitSummary.unique_visitors,
+        recordedMinutes: visitSummary.recorded_minutes,
         totalDurationSplit,
         totalVisitsSplit,
-        uniqueUsersSplit: { student: studentsSet.size, graduate: graduatesSet.size },
-        avgDuration: actualUniqueUsers.size > 0 ? (roomAnalysis.reduce((acc, r) => acc + r.duration, 0) / actualUniqueUsers.size) : 0,
+        uniqueUsersSplit,
+        avgDuration: visitSummary.unique_visitors ? visitSummary.recorded_minutes / visitSummary.unique_visitors : 0,
         heatmapData,
         maxHeatmapValue
     };
 };
-
 export const processProgramAnalytics = (notices, responses, date, type) => {
     const { start, end } = getPeriodRange(date, type);
     const filteredNotices = notices.filter(n => {
@@ -423,7 +267,7 @@ export const processProgramAnalytics = (notices, responses, date, type) => {
 /**
  * Process User Analytics
  */
-export const processUserAnalytics = (users, logs, responses, notices, date, type) => {
+export const processUserAnalytics = (users, logs, responses, notices, date, type, locations) => {
     const { start, end } = getPeriodRange(date, type);
 
     // 1. Filter Notices for the period to calculate Program Stats
@@ -451,46 +295,16 @@ export const processUserAnalytics = (users, logs, responses, notices, date, type
         attendedCount: 0
     }]));
 
-    // 3. Space Stats Calculation Using Unified Sessions
-    const sessions = aggregateVisitSessions(logs, users, notices, format(start, 'yyyy-MM-dd'), format(end, 'yyyy-MM-dd'));
-
-    const userMap = new Map(users.map(u => [u.id, u]));
-
-    sessions.forEach(session => {
-        const userId = session.userId;
-        const stats = userStats.get(userId);
-        if (!stats) return;
-
-        const user = userMap.get(userId);
-        const isGuestOrUnregistered = user?.user_group === '게스트' || user?.user_group === '미가입';
-
-        const durationLogs = session.rawLogs;
-        let sessionDuration = 0;
-
-        if (durationLogs.length >= 2) {
-            let segmentStart = new Date(durationLogs[0].created_at);
-            durationLogs.forEach(log => {
-                if (log.type === 'MOVE') {
-                    const logTime = new Date(log.created_at);
-                    const duration = Math.max(0, differenceInMinutes(logTime, segmentStart));
-                    if (duration > 0) sessionDuration += duration;
-                    segmentStart = logTime;
-                }
-            });
-
-            const lastLog = durationLogs[durationLogs.length - 1];
-            if (lastLog.type === 'CHECKOUT') {
-                const duration = Math.max(0, differenceInMinutes(new Date(lastLog.created_at), segmentStart));
-                if (duration > 0) sessionDuration += duration;
-            }
-        }
-
-        if (sessionDuration > 0 || isGuestOrUnregistered) {
-            stats.spaceCount++;
-            stats.visitDays.add(session.date);
-            stats.spaceDuration += sessionDuration;
-        }
-    });
+    const validLocations = locations ?? [...new Set(logs.map(log => log.location_id).filter(id => id != null))]
+        .map(id => ({ id }));
+    const { sessions } = buildAnalyticsVisitFacts(logs, users, validLocations, format(start, 'yyyy-MM-dd'), format(end, 'yyyy-MM-dd'));
+    for (const session of sessions) {
+        const stats = userStats.get(session.user.id);
+        if (!stats) continue;
+        stats.spaceCount++;
+        stats.visitDays.add(session.day);
+        stats.spaceDuration += session.recorded_minutes;
+    }
 
     // 4. Calculate Program Participation
 
@@ -746,7 +560,7 @@ SCI CENTER DASHBOARD
         users.forEach(u => {
             if (adminIds.has(u.id)) return;
 
-            const isGuest = u.user_group === '게스트' || u.user_group === '미가입';
+            const isGuest = isVisitGuest(u);
 
             if (isGuest) {
                 if (targetGroup === 'ALL' || targetGroup === 'YOUTH' || targetGroup === 'NON_LEADER_YOUTH') {
@@ -774,26 +588,11 @@ SCI CENTER DASHBOARD
         const guestUserIds = new Set(guestUsers.map(u => u.id));
         const allTargetUserIds = new Set([...targetUserIds, ...guestUserIds]);
 
-        const filteredLogs = logs.filter(l => {
-            if (!allTargetUserIds.has(l.user_id)) return false;
-            const d = new Date(l.created_at);
-            return d >= start && d <= end;
-        });
+        const activeLocations = locations;
+        const userDateVisit = new Set(); // Member visit days for the retention rates.
+        const spaceMetrics = Object.create(null);
 
-        const userMap = new Map(users.map(u => [u.id, u]));
-        
-        let activeLocations = locations;
-        if (start >= new Date('2026-05-01')) {
-            activeLocations = locations.filter(loc => loc.id !== '고백플레이스' && loc.name !== '고백플레이스');
-        }
-
-        const locMap = new Map(activeLocations.map(loc => [loc.id, { ...loc, logs: [] }]));
-
-        // Group logs by location and handle durations
-        const userDateVisit = new Set(); // To count "Visits" (max 1 per user per day per location)
-        const spaceMetrics = {};
-
-        const guestMetrics = {};
+        const guestMetrics = Object.create(null);
 
         activeLocations.forEach(loc => {
             spaceMetrics[loc.id] = {
@@ -802,6 +601,7 @@ SCI CENTER DASHBOARD
                 uniqueUsers: new Set(),
                 visitCount: 0,
                 totalDuration: 0,
+                measuredVisits: 0,
                 dayCounts: { 0: 0, 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0 },
                 hourlyOccupancy: Array(24).fill(0).map(() => ({ total: 0, samples: 0 }))
             };
@@ -812,95 +612,55 @@ SCI CENTER DASHBOARD
             };
         });
 
-        const sessions = aggregateVisitSessions(logs, users, activeLocations, format(start, 'yyyy-MM-dd'), format(end, 'yyyy-MM-dd'));
-
-        const segments = []; // To calculate peak hour occupancy correctly
-
-        // Reconstruct space metrics from sessions to ensure perfect matching with Stats tab
-        sessions.forEach(session => {
-            const userId = session.userId;
-            const u = userMap.get(userId);
-            if (!u) return;
-
-            if (!allTargetUserIds.has(userId)) return;
+        const { sessions, summary: visitSummary } = buildAnalyticsVisitFacts(
+            logs, [...targetUsers, ...guestUsers], activeLocations, format(start, 'yyyy-MM-dd'), format(end, 'yyyy-MM-dd')
+        );
+        const segments = [];
+        for (const session of sessions) {
+            const u = session.user;
+            const userId = u.id;
             const isGuest = guestUserIds.has(userId);
-
-            const durationLogs = session.rawLogs;
-            if (durationLogs.length === 0) return;
-
-            let currentLocId = durationLogs[0].location_id;
-            let segmentStart = new Date(durationLogs[0].created_at);
-
-            const recordSegment = (locId, startT, endT) => {
-                const duration = differenceInMinutes(endT, startT);
-                if (duration <= 0 || !locId) return;
-
+            const dayOfWeek = new Date(session.day + 'T00:00:00Z').getUTCDay();
+            const measuredLocations = new Set(session.segments.map(segment => segment.location_id));
+            for (const locId of session.location_ids) {
+                const m = spaceMetrics[locId];
+                m.uniqueUsers.add(userId);
+                m.visitCount++;
+                m.dayCounts[dayOfWeek]++;
+                if (measuredLocations.has(locId)) m.measuredVisits++;
                 if (!isGuest) {
-                    segments.push({ userId, locId, start: startT, end: endT, duration });
-                    const m = spaceMetrics[locId];
-                    if (m) {
-                        m.totalDuration += duration;
-                        m.uniqueUsers.add(userId);
-
-                        const dateKey = JSON.stringify([userId, locId, session.date]);
-                        if (!userDateVisit.has(dateKey)) {
-                            userDateVisit.add(dateKey);
-                            m.visitCount++;
-                            m.dayCounts[new Date(session.date).getDay()]++;
-                        }
-                    }
-                } else {
-                    // Record Guest Segment
-                    const gm = guestMetrics[locId];
-                    if (gm) {
-                        gm.totalDuration += duration;
-                        if (!gm.guests.has(userId)) {
-                            gm.guests.set(userId, {
-                                name: u.name,
-                                school: u.school,
-                                phone: u.phone_back4 || u.phone,
-                                visits: 0,
-                                duration: 0,
-                                visitedDates: new Set()
-                            });
-                        }
-                        const g = gm.guests.get(userId);
-                        g.duration += duration;
-
-                        const dateKey = JSON.stringify([userId, locId, session.date]);
-                        if (!g.visitedDates.has(dateKey)) {
-                            g.visitedDates.add(dateKey);
-                            g.visits++;
-                            gm.visitCount++;
-                        }
-                    }
+                    userDateVisit.add(JSON.stringify([userId, locId, session.day]));
+                    continue;
                 }
-            };
-
-            durationLogs.forEach((log) => {
-                if (log.type === 'MOVE') {
-                    const logTime = new Date(log.created_at);
-                    recordSegment(currentLocId, segmentStart, logTime);
-                    currentLocId = log.location_id;
-                    segmentStart = logTime;
-                }
-            });
-
-            const lastLog = durationLogs[durationLogs.length - 1];
-            if (lastLog.type === 'CHECKOUT') {
-                recordSegment(currentLocId, segmentStart, new Date(lastLog.created_at));
+                const gm = guestMetrics[locId];
+                gm.visitCount++;
+                if (!gm.guests.has(userId)) gm.guests.set(userId, {
+                    name: u.name, school: u.school, phone: u.phone_back4 || u.phone, visits: 0, duration: 0,
+                });
+                gm.guests.get(userId).visits++;
             }
-        });
+            for (const segment of session.segments) {
+                const locId = segment.location_id;
+                spaceMetrics[locId].totalDuration += segment.minutes;
+                segments.push({ userId, locId, start: kstChartDate(segment.start), end: kstChartDate(segment.end), duration: segment.minutes });
+                if (isGuest) {
+                    const gm = guestMetrics[locId];
+                    gm.totalDuration += segment.minutes;
+                    gm.guests.get(userId).duration += segment.minutes;
+                }
+            }
+        }
 
         // 2. Calculate Peak Hour (Simplified Avg Concurrent Users)
-        const hours = eachHourOfInterval({ start, end: (end < new Date() ? end : new Date()) });
+        const nowInKst = kstChartDate(Date.now());
+        const hours = start <= nowInKst ? eachHourOfInterval({ start, end: end < nowInKst ? end : nowInKst }) : [];
         hours.forEach(hour => {
             const hStart = hour;
             const hEnd = new Date(hour.getTime() + 3600000);
 
             activeLocations.forEach(loc => {
                 const concurrentCount = segments.filter(seg =>
-                    seg.locId === loc.id && seg.start < hEnd && seg.end > hStart
+                    seg.locId === String(loc.id) && seg.start < hEnd && seg.end > hStart
                 ).length;
 
                 const m = spaceMetrics[loc.id];
@@ -919,7 +679,7 @@ SCI CENTER DASHBOARD
                 const spaceUserVisitDates = new Map();
                 userDateVisit.forEach(key => {
                     const [userId, locId, dateStr] = JSON.parse(key);
-                    if (locId === m.id) {
+                    if (locId === String(m.id)) {
                         if (!spaceUserVisitDates.has(userId)) spaceUserVisitDates.set(userId, new Set());
                         spaceUserVisitDates.get(userId).add(dateStr);
                     }
@@ -971,7 +731,7 @@ SCI CENTER DASHBOARD
                 visitCount: m.visitCount,
                 avgVisitCount: m.uniqueUsers.size > 0 ? (m.visitCount / m.uniqueUsers.size).toFixed(1) : 0,
                 totalDuration: m.totalDuration,
-                avgDuration: m.visitCount > 0 ? Math.round(m.totalDuration / m.visitCount) : 0,
+                avgDuration: m.measuredVisits > 0 ? Math.round(m.totalDuration / m.measuredVisits) : null,
                 mostVisitedDay: dayLabels[mostVisitedDayIdx],
                 peakHour: `${peakHourIdx}:00 ~ ${peakHourIdx + 1}:00`,
                 activeUserRatio: m.activeUserRatio,
@@ -1035,8 +795,7 @@ SCI CENTER DASHBOARD
             };
         }
 
-        const guestResults = Object.values(guestMetrics).reduce((acc, gm, idx) => {
-            const locId = Object.keys(guestMetrics)[idx];
+        const guestResults = Object.entries(guestMetrics).reduce((acc, [locId, gm]) => {
             acc[locId] = {
                 visitCount: gm.visitCount,
                 totalDuration: gm.totalDuration,
@@ -1044,7 +803,7 @@ SCI CENTER DASHBOARD
                 guests: Array.from(gm.guests.values()).sort((a, b) => b.visits - a.visits)
             };
             return acc;
-        }, {});
+        }, Object.create(null));
 
         const programStats = buildOperationProgramStats({
             notices, responses, users, ...programAttendance,
@@ -1055,7 +814,9 @@ SCI CENTER DASHBOARD
             spaceResults,
             guestResults,
             monthlyMetrics,
-            totalUnique: new Set(Array.from(userDateVisit).map(k => JSON.parse(k)[0])).size,
+            totalUnique: visitSummary.unique_visitors,
+            totalVisits: visitSummary.visit_sessions,
+            recordedMinutes: visitSummary.recorded_minutes,
             reportTarget: targetGroup,
             programStats
         };

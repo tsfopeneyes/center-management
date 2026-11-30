@@ -236,7 +236,7 @@ export const performFullSyncToGoogleSheets = async ({
     }));
 
     // 2. 회원 통계 (User Statistics)
-    const uStats = processUserAnalytics(users, logs, responses, notices, new Date(), 'YEARLY');
+    const uStats = processUserAnalytics(users, logs, responses, notices, new Date(), 'YEARLY', locations);
     const userStatRows = uStats.map(ua => ({
         '그룹': ua.group,
         '학교': ua.school,

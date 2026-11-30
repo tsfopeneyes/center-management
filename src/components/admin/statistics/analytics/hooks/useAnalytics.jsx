@@ -87,8 +87,8 @@ export const useAnalytics = ({ logs, schoolLogs, locations, locationGroups = [],
     const spaceData = useMemo(() => {
         if (viewMode !== 'SPACE') return { summary: {}, charts: {}, logs: [] };
         const currentDate = new Date(selectedYear, selectedMonth, selectedDay);     
-        return processAnalyticsData(filteredLogsForSpace, filteredLocations, users, currentDate, periodType, visitNotes, checkoutSurveyEntries, legacyVisitSurveys);
-    }, [viewMode, filteredLogsForSpace, filteredLocations, users, selectedYear, selectedMonth, selectedDay, periodType, visitNotes, checkoutSurveyEntries, legacyVisitSurveys]);
+        return processAnalyticsData(logs, filteredLocations, users, currentDate, periodType, visitNotes, checkoutSurveyEntries, legacyVisitSurveys);
+    }, [viewMode, logs, filteredLocations, users, selectedYear, selectedMonth, selectedDay, periodType, visitNotes, checkoutSurveyEntries, legacyVisitSurveys]);
     
     const rawProgramData = useMemo(() => {
         if (viewMode !== 'PROGRAM') return [];
@@ -104,8 +104,8 @@ export const useAnalytics = ({ logs, schoolLogs, locations, locationGroups = [],
     const rawUserData = useMemo(() => {
         if (viewMode !== 'USER' && viewMode !== 'SEUCHEO') return [];
         const currentDate = new Date(selectedYear, selectedMonth, selectedDay);     
-        return processUserAnalytics(users, logs, responses, notices, currentDate, periodType); 
-    }, [viewMode, users, logs, responses, notices, selectedYear, selectedMonth, selectedDay, periodType]);   
+        return processUserAnalytics(users, logs, responses, notices, currentDate, periodType, locations);
+    }, [viewMode, users, logs, responses, notices, locations, selectedYear, selectedMonth, selectedDay, periodType]);
     
     const userData = useMemo(() => {     
         let filtered = rawUserData.filter(u =>         

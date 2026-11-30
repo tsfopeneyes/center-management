@@ -11,7 +11,7 @@ function visitLogs(snapshot, asOf) {
     const valid = [];
     for (const row of rows) {
         if (!Object.hasOwn(EVENT_ORDER, row.type) || !Number.isFinite(Date.parse(row.created_at)) || Date.parse(row.created_at) > cutoff) continue;
-        if (!eligible(row.user_id)) continue;
+        if (row.user_id == null || row.user_id === '' || !eligible(row.user_id)) continue;
         valid.push({ ...row, person: stablePersonKey(row.user_id), day: kstDay(row.created_at), time: Date.parse(row.created_at) });
     }
     return valid.sort((left, right) => left.time - right.time || EVENT_ORDER[left.type] - EVENT_ORDER[right.type] || String(left.id).localeCompare(String(right.id)));
@@ -44,6 +44,10 @@ function buildPersonSession(rows, validLocations, quality) {
         if (active.touched) sessions.push(Object.freeze({
             person: active.person,
             day: active.day,
+            started_at: active.firstAt,
+            location_ids: Object.freeze([...active.locationIds]),
+            segments: Object.freeze(active.segments),
+            log_ids: Object.freeze(active.logIds),
             recorded_minutes: active.recordedMinutes,
             complete_minutes: active.checkoutAt != null && active.recordedMinutes > 0 ? active.recordedMinutes : 0,
             has_checkout: active.checkoutAt != null,
@@ -63,13 +67,19 @@ function buildPersonSession(rows, validLocations, quality) {
                 day: row.day,
                 location: initialLocation,
                 startedAt: row.time,
+                firstAt: row.time,
+                locationIds: new Set(validLocations.has(initialLocation) ? [initialLocation] : []),
+                segments: [],
+                logIds: [row.id],
                 recordedMinutes: 0,
                 touched: validLocations.has(initialLocation),
                 checkoutAt: null,
                 addInterval(end) {
                     if (validLocations.has(this.location)) {
                         this.touched = true;
-                        this.recordedMinutes += durationMinutes(this.startedAt, end);
+                        const minutes = durationMinutes(this.startedAt, end);
+                        this.recordedMinutes += minutes;
+                        if (minutes > 0) this.segments.push(Object.freeze({ location_id: this.location, start: this.startedAt, end, minutes }));
                     }
                 },
             };
@@ -80,11 +90,15 @@ function buildPersonSession(rows, validLocations, quality) {
             else quality.orphan_moves += 1;
             continue;
         }
+        active.logIds.push(row.id);
         if (row.type === 'MOVE') {
             active.addInterval(row.time);
             active.location = String(row.location_id);
             active.startedAt = row.time;
-            if (validLocations.has(active.location)) active.touched = true;
+            if (validLocations.has(active.location)) {
+                active.touched = true;
+                active.locationIds.add(active.location);
+            }
             continue;
         }
         finish(row);
