@@ -9,7 +9,7 @@ const NoticeHeader = ({
     fromAdmin,
     isEditing,
     setIsEditing,
-    handleSave,
+    isPreparingEdit = false,
     handleDelete,
     noticeId,
     shareTitle,
@@ -102,6 +102,7 @@ const NoticeHeader = ({
                         {isAdmin && (
                             <button
                                 onClick={() => setIsEditing(true)}
+                                disabled={isPreparingEdit}
                                 className="p-2 hover:bg-gray-50 rounded-full transition text-gray-500"
                                 title="수정하기"
                             >

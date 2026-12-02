@@ -162,12 +162,14 @@ export const formatDailySessionSchedule = (session) => {
     return `${Number(dateParts.month)}/${Number(dateParts.day)}(${dateParts.weekday}) ${timeParts.dayPeriod} ${Number(timeParts.hour)}시${minute ? ` ${minute}분` : ''}`;
 };
 
+export const NO_DAILY_SESSION_REASON = '신청받는 회차가 없습니다.';
+
 export const getDailySessionRegistrationBlockReason = (notice, now = Date.now()) => {
     const session = notice?.today_session;
     if (['COMPLETED', 'CANCELLED'].includes(notice?.program_status) || notice?.guest_properties?.is_ended === true)
         return '종료된 프로그램입니다.';
     if (!session || session.voided_at)
-        return '신청받는 회차가 없습니다.';
+        return NO_DAILY_SESSION_REASON;
     if (session.status !== 'OPEN' || !Number.isFinite(Date.parse(session.starts_at)) || Number(now) >= Date.parse(session.starts_at))
         return '이번 회차 신청이 마감되었습니다.';
     return null;

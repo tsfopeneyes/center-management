@@ -32,7 +32,7 @@ import { guestProgramRegistrationApi } from '../api/guestProgramRegistrationApi'
 import { getOnlineChallengeMissionPeriod, isFreeParticipationChallenge } from '../utils/challengeParticipation';
 import { communityChannelsApi } from '../api/communityChannelsApi';
 import { buildGuestRegistrationRequest } from '../features/programs/application/guestRegistrationRequest';
-import { usesDailySessionRsvp, getDailySessionRegistrationBlockReason, formatDailySessionSchedule, getDailySessionHosts, getDailySessionValues, isRecurringProgram, shouldShowApplicationCount } from '../utils/dailyProgramSessions';
+import { usesDailySessionRsvp, getDailySessionRegistrationBlockReason, NO_DAILY_SESSION_REASON, formatDailySessionSchedule, getDailySessionHosts, getDailySessionValues, isRecurringProgram, shouldShowApplicationCount } from '../utils/dailyProgramSessions';
 import BirthDateInput from '../components/common/BirthDateInput';
 import { findMissingRequiredField } from '../features/programs/applicationFields';
 import { questionsForAudience, validateApplicationAnswers } from '../features/programs/applicationFormModel';
@@ -83,6 +83,8 @@ const isProgramEnded = (program) => {
 // The public link is long-lived, so it must not rely on the list page having
 // hidden an old program. Keep the same rule for the visible button and the
 // write immediately before a response is created.
+const SESSION_PREPARING_LABEL = '신청 회차 준비 중';
+
 const getProgramRegistrationBlockReason = (program, now = Date.now()) => usesDailySessionRsvp(program)
     ? getDailySessionRegistrationBlockReason(program, now) : getRegistrationBlockReason(program, now);
 
@@ -809,7 +811,7 @@ const PublicProgramDetail = () => {
     const todaySessionRows = Array.from({ length: Math.ceil(todaySessionFields.length / 2) }, (_, index) => todaySessionFields.slice(index * 2, index * 2 + 2));
     const getSessionFieldWeight = field => Math.max(12, Math.min(30, Array.from(field?.value || '').length + (Array.from(field?.label || '').length * 0.25)));
     const getSessionFieldMinWidth = field => Math.min(210, Math.max(164, (Array.from(field?.label || '').length * 10) + 48));
-    const formattedSchedule = usesDailySessionRsvp(notice) ? formatDailySessionSchedule(activeSession) || '신청 회차 준비 중' : notice.is_challenge && notice.challenge_format === 'ONLINE'
+    const formattedSchedule = usesDailySessionRsvp(notice) ? formatDailySessionSchedule(activeSession) || SESSION_PREPARING_LABEL : notice.is_challenge && notice.challenge_format === 'ONLINE'
         ? formatOnlineChallengePeriod()
         : formatProgramSchedule(
             notice.program_date,
@@ -827,6 +829,9 @@ const PublicProgramDetail = () => {
     const needsNoApplication = !notice.is_recruiting && !usesDailySessionRsvp(notice);
     const showCommunityButton = canOpenCommunity || (isUnlistedFreeChallenge && needsNoApplication);
     const canLeaveFeedback = feedbackEligible;
+    const sessionIsPreparing = usesDailySessionRsvp(notice) && (!activeSession || activeSession.voided_at)
+        && programRegistrationBlockReason === NO_DAILY_SESSION_REASON;
+    const showSessionPreparation = sessionIsPreparing && !canLeaveFeedback;
 
     return (
         <div data-program-link-ready className="w-full md:max-w-lg mx-auto min-h-screen bg-white relative pb-48 shadow-2xl">
@@ -1117,10 +1122,16 @@ const PublicProgramDetail = () => {
                 )}
             </div>
 
-            {usesDailySessionRsvp(notice) && programRegistrationBlockReason && <div className="mx-5 mb-6 rounded-2xl bg-blue-50 p-4 text-sm font-semibold text-slate-600">{programRegistrationBlockReason}</div>}
+            {usesDailySessionRsvp(notice) && programRegistrationBlockReason && !sessionIsPreparing && <div className="mx-5 mb-6 rounded-2xl bg-blue-50 p-4 text-sm font-semibold text-slate-600">{programRegistrationBlockReason}</div>}
             {/* Bottom Floating Action Bar */}
             <div className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full md:max-w-lg bg-white/95 backdrop-blur-xl border-t border-gray-100 z-50 safe-area-bottom">
-                {(notice.is_recruiting === false || isProgramRegistrationOpen || canLeaveFeedback || isInternalViewer || (hasConfirmedApplication && notice.community_enabled)) ? (
+                {showSessionPreparation ? (
+                    <div className="p-4">
+                        <button type="button" disabled className="min-h-12 w-full cursor-not-allowed rounded-2xl bg-slate-100 px-4 py-3 text-sm font-bold text-slate-600">
+                            {SESSION_PREPARING_LABEL}
+                        </button>
+                    </div>
+                ) : (notice.is_recruiting === false || isProgramRegistrationOpen || canLeaveFeedback || isInternalViewer || (hasConfirmedApplication && notice.community_enabled)) ? (
                     <div className="flex flex-col">
                         {/* Full-width Dark Deadline Bar */}
                         {isProgramRegistrationOpen && notice.recruitment_deadline && !isProgramEnded(notice) && (
@@ -1142,7 +1153,7 @@ const PublicProgramDetail = () => {
                                 </button>
                             )}
                             {needsNoApplication ? (
-                                !isUnlistedFreeChallenge && <div className="w-full rounded-2xl bg-emerald-50 py-4 text-center text-sm font-black text-emerald-700">신청 없이 참여할 수 있어요</div>
+                                !isUnlistedFreeChallenge && !(freeParticipation && showCommunityButton) && <div className="w-full rounded-2xl bg-emerald-50 py-4 text-center text-sm font-black text-emerald-700">신청 없이 참여할 수 있어요</div>
                             ) : isInternalViewer ? (
                                 <button
                                     type="button"

@@ -28,6 +28,17 @@ export const readNoticeWithPreview = async (id, columns = '*') => {
     return preview.data || null;
 };
 
+export const readProgramForEdit = async (id) => {
+    const notice = await readNoticeWithPreview(id);
+    if (!notice || notice.is_program_preview || notice.category !== 'PROGRAM') {
+        throw new Error('프로그램 편집 정보를 불러올 수 없어요. 관리자 계정과 권한을 확인해 주세요.');
+    }
+    if (!Number.isInteger(notice.application_form_revision)) {
+        throw new Error('프로그램 설정을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.');
+    }
+    return notice;
+};
+
 export const mergeProgramPreviews = (notices, previews) => {
     const byId = new Map(previews.map(item => [String(item.id), item]));
     // Full authorized rows always win. A preview stays marked until the server

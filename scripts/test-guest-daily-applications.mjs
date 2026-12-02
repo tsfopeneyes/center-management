@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
-import { getDailySessionRegistrationBlockReason } from '../src/utils/dailyProgramSessions.js';
+import { getDailySessionRegistrationBlockReason, NO_DAILY_SESSION_REASON } from '../src/utils/dailyProgramSessions.js';
 import { parseGuestBirthDate } from '../src/utils/guestBirthUtils.js';
 
 // Isolated PostgreSQL engine; no network, credentials or production data.
@@ -58,6 +58,13 @@ try {
     const now = Date.parse('2026-09-10T10:00:00+09:00');
     const notice = { today_session: { session_date: '2026-09-10', starts_at: '2026-09-10T11:00:00+09:00', status: 'OPEN' } };
     assert.equal(getDailySessionRegistrationBlockReason(notice, now), null);
+    assert.equal(getDailySessionRegistrationBlockReason({ today_session: null }, now), NO_DAILY_SESSION_REASON);
+    assert.equal(getDailySessionRegistrationBlockReason({ today_session: null, program_status: 'COMPLETED' }, now), '종료된 프로그램입니다.');
+    assert.equal(getDailySessionRegistrationBlockReason(notice, now + 3600000), '이번 회차 신청이 마감되었습니다.');
+    const detail = readFileSync(new URL('../src/pages/PublicProgramDetail.jsx', import.meta.url), 'utf8');
+    assert.match(detail, /programRegistrationBlockReason && !sessionIsPreparing &&/);
+    assert.match(detail, /\{showSessionPreparation \? \([\s\S]*?<button type="button" disabled[^>]*>[\s\S]*?SESSION_PREPARING_LABEL/);
+    assert.match(detail, /showSessionPreparation = sessionIsPreparing && !canLeaveFeedback/);
     assert.ok(getDailySessionRegistrationBlockReason(notice, now + 3600000));
     assert.ok(getDailySessionRegistrationBlockReason(notice, now + 86400000));
     assert.ok(parseGuestBirthDate('2008-02-29'));

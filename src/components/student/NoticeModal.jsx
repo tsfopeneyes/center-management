@@ -8,6 +8,7 @@ import { feedbackApi } from '../../api/feedbackApi';
 import { isAccountAuthEnabled } from '../../auth/accountAuthRuntime';
 import { uploadAccountImage } from '../../auth/accountMedia';
 import { noticesApi } from '../../api/noticesApi';
+import { readProgramForEdit } from '../../api/programReadApi';
 import { trackNoticeView } from '../../utils/noticeViewTracking';
 import ChallengeParticipantCards from './ChallengeParticipantCards';
 import OnlineChallengeMissionList from './components/OnlineChallengeMissionList';
@@ -94,7 +95,8 @@ const NoticeModalContent = ({
     const showChallengeParticipantDetails = (freeParticipation && Boolean(user?.id)) || fromAdmin || isAdminOrStaff(user)
         || (recruitmentFinished && (responses?.[notice.id] === 'JOIN' || tutorialMode));
     const [isEditing, setIsEditing] = useState(false);
-    const [editedNotice, setEditedNotice] = useState({ ...notice });
+    const [editableProgram, setEditableProgram] = useState(null);
+    const [isPreparingEdit, setIsPreparingEdit] = useState(false);
     const [zoomedImage, setZoomedImage] = useState(null);
     const [applicationRequest, setApplicationRequest] = useState(null);
     const requestApplication = (status, sessionId = null) => {
@@ -695,9 +697,22 @@ const NoticeModalContent = ({
         allImages.push(notice.image_url);
     }
 
-    const handleSave = () => {
-        onUpdate(editedNotice);
-        setIsEditing(false);
+    const handleEditChange = async (next) => {
+        if (!next || notice.category !== 'PROGRAM') {
+            setIsEditing(next);
+            return;
+        }
+        if (isPreparingEdit) return;
+        setIsPreparingEdit(true);
+        try {
+            // Realtime refreshes of the surrounding detail must not reset this draft.
+            setEditableProgram(await readProgramForEdit(notice.id));
+            setIsEditing(true);
+        } catch (error) {
+            alert(error?.message || '프로그램 정보를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.');
+        } finally {
+            setIsPreparingEdit(false);
+        }
     };
 
     useEffect(() => {
@@ -733,8 +748,8 @@ const NoticeModalContent = ({
                 isAdmin={isAdmin}
                 fromAdmin={fromAdmin}
                 isEditing={isEditing}
-                setIsEditing={setIsEditing}
-                handleSave={handleSave}
+                setIsEditing={handleEditChange}
+                isPreparingEdit={isPreparingEdit}
                 handleDelete={onDelete}
                 noticeId={notice.id}
                 shareTitle={notice.title}
@@ -755,9 +770,9 @@ const NoticeModalContent = ({
                             <WriteForm
                                 mode={notice.category}
                                 editNoticeId={notice.id}
-                                existingNotice={notice}
+                                existingNotice={notice.category === 'PROGRAM' ? editableProgram : notice}
                                 onSave={(savedData) => {
-                                    onUpdate({ ...savedData, id: notice.id });
+                                    onUpdate({ ...savedData, id: notice.id }, true);
                                     setIsEditing(false);
                                 }}
                                 onCancel={() => setIsEditing(false)}

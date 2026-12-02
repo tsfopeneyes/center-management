@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import PropTypes from 'prop-types';
 import { noticesApi } from '../../../api/noticesApi';
 import { supabase } from '../../../supabaseClient';
-import { readNoticeWithPreview } from '../../../api/programReadApi';
+import { readNoticeWithPreview, readProgramForEdit } from '../../../api/programReadApi';
 import { prepareProgramDuplicate } from './utils/programDuplicate';
 import { programSessionsApi } from '../../../api/programSessionsApi';
 import { usesDailySessionRsvp, isRecurringProgram } from '../../../utils/dailyProgramSessions';
@@ -172,11 +172,8 @@ const AdminBoard = ({ mode = CATEGORIES.NOTICE, users, fetchData, setActiveMenu,
 
     const handleEditNotice = useCallback(async (notice) => {
         try {
-            const editable = notice.is_program_preview ? await readNoticeWithPreview(notice.id) : notice;
-            if (!editable || editable.is_program_preview) {
-                alert('모집 예정 본문을 수정하려면 관리자 계정으로 다시 로그인해주세요.');
-                return;
-            }
+            const editable = notice.category === 'PROGRAM'
+                ? await readProgramForEdit(notice.id) : notice;
             setDuplicateNotice(null);
             setEditNoticeId(editable.id);
             setSelectedNoticeForEdit(editable);
@@ -542,7 +539,7 @@ const AdminBoard = ({ mode = CATEGORIES.NOTICE, users, fetchData, setActiveMenu,
                             if (!isAlreadySaved) {
                                 await noticesApi.update(updated.id, updated);
                             }
-                            setViewNotice(updated);
+                            setViewNotice(previous => previous?.id === updated.id ? { ...previous, ...updated } : previous);
                             fetchNotices();
                         } catch (err) {
                             console.error('onUpdate error:', err);

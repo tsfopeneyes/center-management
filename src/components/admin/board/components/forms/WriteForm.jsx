@@ -419,7 +419,12 @@ const WriteForm = ({ mode, editNoticeId, existingNotice, initialNotice, onSave, 
                 };
             }
 
-            onSave({ ...noticeData, id: savedNotice.id, challenge_missions: formData.challenge_missions || [] });
+            onSave({
+                ...noticeData,
+                id: savedNotice.id,
+                ...(isProgram ? { application_form_revision: savedNotice.application_form_revision } : {}),
+                challenge_missions: formData.challenge_missions || [],
+            });
 
         } catch (error) {
             console.error('Save error:', error);
