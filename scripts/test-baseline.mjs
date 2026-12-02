@@ -36,6 +36,7 @@ const checks = [
     ['프로그램 설정 원자적 저장', 'test-atomic-program-settings-save.mjs'],
     ['프로그램 설정 저장 클라이언트', 'test-program-settings-save-client.mjs'],
     ['학생 화면 호스트 표시', 'test-student-program-hosts.mjs'],
+    ['프로그램 공통 표시 및 콘텐츠 복귀', 'test-content-program-return.mjs'],
     ['참가자 추가 화면 노출', 'test-program-participant-experience.mjs'],
     ['프로그램 공개 범위', 'test-program-privacy.mjs'],
     ['게스트 회차 신청', 'test-guest-daily-applications.mjs'],
@@ -45,6 +46,8 @@ const checks = [
     ['방문 포인트', 'test-visit-point-rules.mjs'],
     ['설문', 'test-unified-surveys.mjs'],
     ['커뮤니티', 'test-community-announcements.mjs'],
+    ['Community audience database', 'test-community-morning-digest-schema.mjs'],
+    ['Community audience delivery', 'test-community-post-push-worker.mjs'],
     ['알림 경로', 'test-notification-routing.mjs'],
     ['캘린더 규칙', 'test-calendar-rules.mjs'],
 ];

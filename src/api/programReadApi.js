@@ -1,6 +1,9 @@
 import { supabase } from '../supabaseClient';
 import { fetchAllPages } from '../utils/fetchAllPages';
 import { challengeMissionsApi } from './challengeMissionsApi';
+import { programSessionsApi } from './programSessionsApi';
+import { usesDailySessionRsvp } from '../utils/dailyProgramSessions';
+import { getRecruitment } from '../utils/programRecruitment';
 
 const missingPreviewView = (error) => ['42P01', 'PGRST205'].includes(error?.code);
 
@@ -38,6 +41,15 @@ export const readProgramForEdit = async (id) => {
     }
     return notice;
 };
+
+export async function readLinkedContentProgram(id, viewerId = null) {
+    const notice = await readNoticeWithPreview(id);
+    if (!notice || notice.category !== 'PROGRAM' || notice.is_private === true
+        || notice.is_program_preview || !getRecruitment(notice).canViewDetails) return null;
+    if (!usesDailySessionRsvp(notice)) return notice;
+    const active = (await programSessionsApi.fetchOpen([notice.id], viewerId))[notice.id] || null;
+    return { ...notice, today_session: active, open_sessions: active?.open_sessions || [] };
+}
 
 export const mergeProgramPreviews = (notices, previews) => {
     const byId = new Map(previews.map(item => [String(item.id), item]));

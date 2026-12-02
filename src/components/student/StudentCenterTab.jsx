@@ -19,6 +19,8 @@ const StudentCenterTab = ({
     responses,
     responseDetails,
     openNoticeDetail,
+    contentProgramOpen,
+    contentProgramViewerId,
     refreshTrigger,
     setRefreshTrigger,
     selectedRegion,
@@ -423,7 +425,7 @@ const StudentCenterTab = ({
                     onClose={() => setShowMyBookings(false)}
                 />
             )}
-            {selectedContent && <ContentPostModal post={selectedContent} returnScope="programs" returnRegion={selectedRegion} restore={restore?.id===String(selectedContent.id)?restore:null} onClose={()=>{clearRestore();setSelectedContent(null)}}/>}
+            {selectedContent && <ContentPostModal post={selectedContent} returnScope="programs" returnRegion={selectedRegion} onOpenProgram={program=>openNoticeDetail(program,'contentProgram')} programDetailOpen={contentProgramOpen} viewerId={contentProgramViewerId} restore={restore?.id===String(selectedContent.id)?restore:null} onClose={()=>{clearRestore();setSelectedContent(null)}}/>}
         </div>
     );
 };

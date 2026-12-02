@@ -65,6 +65,7 @@ const AdminDashboard = () => {
         const noticeId = new URLSearchParams(window.location.search).get('noticeId');
         return readContentReturn('admin') ? 'CONTENTS' : noticeId ? 'PROGRAMS' : 'STATUS';
     }); // STATUS, BOARD, GALLERY, USERS, STATISTICS, LOGS, SETTINGS
+    const [linkedContentProgram, setLinkedContentProgram] = useState(null);
     const [programNoticeToOpen, setProgramNoticeToOpen] = useState(() => new URLSearchParams(window.location.search).get('noticeId'));
     const [isMenuOpen, setIsMenuOpen] = useState(false);
     const [isSidebarPinned, setIsSidebarPinned] = useState(true);
@@ -843,7 +844,7 @@ const AdminDashboard = () => {
                         <AdminStore users={users} />
                     )}
                     {activeMenu === 'CONTENTS_MGMT' && (
-                        <AdminContents />
+                        <AdminContents onOpenProgram={setLinkedContentProgram} programDetailOpen={Boolean(linkedContentProgram)} viewerId={currentAdmin?.id} />
                     )}
                     {activeMenu === 'RENTAL_MGMT' && (
                         <AdminRentals />
@@ -884,7 +885,7 @@ const AdminDashboard = () => {
                         <AdminRentals notices={notices} />
                     )}
                     {activeMenu === 'CONTENTS' && (
-                        <AdminContents />
+                        <AdminContents onOpenProgram={setLinkedContentProgram} programDetailOpen={Boolean(linkedContentProgram)} viewerId={currentAdmin?.id} />
                     )}
                     {activeMenu === 'MESSAGES' && (
                         <AdminMessages users={users} />
@@ -919,6 +920,8 @@ const AdminDashboard = () => {
                         <AdminSettings currentAdmin={currentAdmin} locations={locations} locationGroups={locationGroups} notices={notices} fetchData={fetchData} users={users} allLogs={allLogs} responses={responses} schoolLogs={schoolLogs} setActiveMenu={setActiveMenu} />
                     )}
                 </main>
+                {linkedContentProgram && <AdminBoard key={linkedContentProgram.id} mode="PROGRAM" users={users} fetchData={fetchData}
+                    detailOnly={true} initialDetailNotice={linkedContentProgram} onDetailClose={() => setLinkedContentProgram(null)} />}
             </div>
 
             {/* Realtime Toast Container */}

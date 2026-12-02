@@ -5,6 +5,7 @@ import webpush from 'npm:web-push@3.6.7';
 import { deliverRecruitmentAlerts,recruitmentMessage } from './worker.mjs';
 import { saveRecruitmentBell } from './bell.mjs';
 import { deliverProgramPushPlans } from './plan-worker.mjs';
+import { immediatePushPending, isRecruitmentOpenAtRegistration, otherLaunchPush } from './launch-dedupe.mjs';
 import { deliverCommunityPostPush } from './community-post-worker.mjs';
 
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{'Content-Type':'application/json'}});
@@ -24,6 +25,13 @@ Deno.serve(async request=>{
         const table=()=>db.from('program_recruitment_interests');
         const store={
             notify:async(row:any)=>saveRecruitmentBell(db,row),
+            checkLaunch:async(row:any)=>{
+                const notice=checked(await db.from('notices').select('created_at').eq('id',row.notice_id).maybeSingle());
+                if (!isRecruitmentOpenAtRegistration(notice?.created_at,row.recruitment_start_at)) return null;
+                const other=await otherLaunchPush(db,{noticeId:row.notice_id,timing:'AT_START',authUserId:row.auth_user_id});
+                if (other) return other;
+                return await immediatePushPending(db,row.notice_id,new Date().toISOString()) ? 'wait' : null;
+            },
             list:async()=>checked(await db.from('program_recruitment_alert_due').select('*').in('delivery_state',['pending','retry']).order('next_attempt_at').limit(20)),
             claim:async(row:any,attempt:string)=>!!checked(await table().update({delivery_state:'sending',attempt_id:attempt,attempts:row.attempts+1})
                 .eq('id',row.id).eq('revision',row.revision).eq('delivery_state',row.delivery_state).eq('enabled',true).select('id').maybeSingle()),
@@ -82,9 +90,12 @@ Deno.serve(async request=>{
             const successCount=results.filter((item:any)=>item.ok).length;const failureCount=results.length-successCount;
             return {state:results.some((item:any)=>item.uncertain)?'UNCERTAIN':successCount?'SENT':'FAILED',deviceCount:results.length,successCount,failureCount,code:failureCount?'partial_device_failure':null};
         };
-        const [legacy,plans,community]=await Promise.all([
-            deliverRecruitmentAlerts({store,send}),
-            deliverProgramPushPlans({db,sendUser}),
+        const [program,community]=await Promise.all([
+            (async()=>{
+                const plans=await deliverProgramPushPlans({db,sendUser});
+                const legacy=await deliverRecruitmentAlerts({store,send});
+                return {legacy,plans};
+            })(),
             deliverCommunityPostPush({db,webpush,origin,getFirebaseAccess:async()=>{
                 firebaseAccess??=(async()=>{
                     const credentials=JSON.parse(Deno.env.get('FIREBASE_SERVICE_ACCOUNT')||'{}');
@@ -101,6 +112,6 @@ Deno.serve(async request=>{
             if(!user || user.status==='withdrawn')return {state:'SKIPPED',code:'account_unavailable'};
             return sendUser({user,notice:{id:'management'},job:{},customPush});
         }});
-        return json({legacy,plans,community,haifn});
+        return json({...program,community,haifn});
     } catch {return json({error:'worker_failed'},500);}
 });

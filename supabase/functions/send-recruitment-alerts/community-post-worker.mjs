@@ -1,4 +1,4 @@
-import { isRegisteredChallengeHost } from './community-host-recipients.mjs';
+import { isRegisteredChallengeHost, isRegisteredProgramHost } from './community-host-recipients.mjs';
 
 const checked = ({ data, error }) => {
     if (error) throw error;
@@ -143,11 +143,28 @@ export const deliverCommunityPostPush = async ({ db, getFirebaseAccess, webpush,
         checked(await query.eq('attempt_id', row.attempt_id));
         deferred++;
     };
+    const channelFields = 'id,name,source_notice_id,status,notify_new_posts,notify_announcements,notify_comments,notify_mentions,new_post_push_audience,announcement_push_audience';
+    const postNotificationsEnabled = (channel, post) => (post.is_announcement
+        ? channel?.notify_announcements : channel?.notify_new_posts) !== false;
+
+    const audienceFor = (channel, post) => (post.is_announcement
+        ? channel?.announcement_push_audience : channel?.new_post_push_audience) ?? 'legacy';
+    const matchesAudience = (audience, member, host, challengeHost) => {
+        switch (audience) {
+            case 'legacy': return member || challengeHost;
+            case 'hosts': return host;
+            case 'participants': return member;
+            case 'both': return member || host;
+            default: return false;
+        }
+    };
+
     const deliver = async row => {
         try {
             const currentWindow = communityPushWindow(now());
             if (!currentWindow.allowed) return defer(row, currentWindow.nextSendAt);
             let post = null;
+            let availablePosts = [];
             let channel = null;
             let commentAvailable = false;
             let authorCommentAvailable = false;
@@ -155,16 +172,13 @@ export const deliverCommunityPostPush = async ({ db, getFirebaseAccess, webpush,
             let postLabel = '새 글';
             if (row.kind === 'digest') {
                 channel = checked(await db.from('community_channels')
-                    .select('id,name,source_notice_id,status').eq('id', row.channel_id).maybeSingle());
+                    .select(channelFields).eq('id', row.channel_id).maybeSingle());
                 if (row.post_ids?.length) {
                     const digestPosts = checked(await db.from('community_channel_posts')
                         .select('id,author_id,deleted_at,is_hidden,is_announcement').in('id', row.post_ids));
-                    const availablePosts = digestPosts?.filter(item => !item.deleted_at && !item.is_hidden
-                        && item.author_id !== row.user_id) || [];
+                    availablePosts = digestPosts?.filter(item => !item.deleted_at && !item.is_hidden
+                        && item.author_id !== row.user_id && postNotificationsEnabled(channel, item)) || [];
                     post = availablePosts[0];
-                    if (availablePosts.some(item => item.is_announcement)) {
-                        postLabel = availablePosts.some(item => !item.is_announcement) ? '공지와 새 글' : '공지';
-                    }
                 }
                 if (row.comment_ids?.length) {
                     const digestComments = checked(await db.from('community_channel_comments')
@@ -174,27 +188,31 @@ export const deliverCommunityPostPush = async ({ db, getFirebaseAccess, webpush,
                         && item.user_id !== row.user_id
                         && !item.community_channel_posts?.deleted_at
                         && item.community_channel_posts && !item.community_channel_posts.is_hidden) || [];
-                    authorCommentAvailable = validComments.some(item => item.community_channel_posts.author_id === row.user_id);
-                    mentionAvailable = validComments.some(item => item.mentioned_user_ids?.includes(row.user_id));
+                    authorCommentAvailable = channel?.notify_comments !== false
+                        && validComments.some(item => item.community_channel_posts.author_id === row.user_id);
+                    mentionAvailable = channel?.notify_mentions !== false
+                        && validComments.some(item => item.mentioned_user_ids?.includes(row.user_id));
                     commentAvailable = authorCommentAvailable || mentionAvailable;
                 }
             } else if (row.kind === 'comment') {
                 const comment = checked(await db.from('community_channel_comments')
-                    .select('id,user_id,is_hidden,mentioned_user_ids,community_channel_posts(id,author_id,deleted_at,is_hidden,channel_id,community_channels(id,name,source_notice_id,status))')
+                    .select(`id,user_id,is_hidden,mentioned_user_ids,community_channel_posts(id,author_id,deleted_at,is_hidden,channel_id,community_channels(${channelFields}))`)
                     .eq('id', row.comment_id).maybeSingle());
                 post = comment?.community_channel_posts;
                 channel = post?.community_channels;
                 const validComment = Boolean(comment && !comment.is_hidden && comment.user_id !== row.user_id && post);
-                authorCommentAvailable = validComment && post.author_id === row.user_id;
-                mentionAvailable = validComment && Boolean(comment.mentioned_user_ids?.includes(row.user_id));
+                authorCommentAvailable = validComment && channel?.notify_comments !== false && post.author_id === row.user_id;
+                mentionAvailable = validComment && channel?.notify_mentions !== false && Boolean(comment.mentioned_user_ids?.includes(row.user_id));
                 commentAvailable = authorCommentAvailable || mentionAvailable;
             } else {
                 post = checked(await db.from('community_channel_posts')
-                    .select('id,author_id,deleted_at,is_hidden,is_announcement,channel_id,community_channels(id,name,source_notice_id,status)')
+                    .select(`id,author_id,deleted_at,is_hidden,is_announcement,channel_id,community_channels(${channelFields})`)
                     .eq('id', row.post_id).maybeSingle());
                 channel = post?.community_channels;
+                if (post && !postNotificationsEnabled(channel, post)) return finish(row, 'SKIPPED', 'notifications_disabled');
                 if (post?.is_announcement) postLabel = '공지';
             }
+            const settings = channel;
             if (channel) channel = checked(await db.from('community_channel_directory').select('id,name,source_notice_id,status,is_open_program').eq('id', channel.id).maybeSingle());
             if (!channel || channel.status !== 'ACTIVE'
                 || (!post && !commentAvailable)
@@ -207,13 +225,33 @@ export const deliverCommunityPostPush = async ({ db, getFirebaseAccess, webpush,
             const user = checked(await db.from('users').select('id,status,fcm_token,role,is_master')
                 .eq('id', row.user_id).maybeSingle());
             if (!user || ['deleted', 'withdrawn'].includes(user.status)) return finish(row, 'SKIPPED', 'account_unavailable');
-            const hostProgram = !membership && channel.source_notice_id
+            const candidatePosts = row.kind === 'digest' ? availablePosts : row.kind === 'post' ? [post] : [];
+            const needsHostCheck = !membership || candidatePosts.some(item => audienceFor(settings, item) === 'hosts');
+            const hostProgram = needsHostCheck && channel.source_notice_id
                 ? checked(await db.from('notices').select('is_challenge,host_id,host_ids,hosts')
                     .eq('id', channel.source_notice_id).maybeSingle()) : null;
-            const registeredHost = isRegisteredChallengeHost(hostProgram, row.user_id);
-            if (!membership && !registeredHost && !(channel.is_open_program && authorCommentAvailable) && !(authorCommentAvailable
-                && (user.is_master || ['admin', 'master'].includes(String(user.role || '').toLowerCase()))))
-                return finish(row, 'SKIPPED', 'membership_ended');
+            const registeredHost = isRegisteredProgramHost(hostProgram, row.user_id);
+            const registeredChallengeHost = isRegisteredChallengeHost(hostProgram, row.user_id);
+            const canReceiveDirected = membership || registeredChallengeHost
+                || (authorCommentAvailable && (channel.is_open_program || user.is_master
+                    || ['admin', 'master'].includes(String(user.role || '').toLowerCase())));
+            if (!canReceiveDirected) {
+                commentAvailable = false;
+                authorCommentAvailable = false;
+                mentionAvailable = false;
+            }
+            const eligiblePosts = candidatePosts.filter(item => matchesAudience(
+                audienceFor(settings, item), Boolean(membership), registeredHost, registeredChallengeHost));
+            if (row.kind === 'digest') {
+                post = eligiblePosts[0];
+                if (eligiblePosts.some(item => item.is_announcement)) {
+                    postLabel = eligiblePosts.some(item => !item.is_announcement) ? '공지와 새 글' : '공지';
+                }
+            }
+            if (!eligiblePosts.length && !commentAvailable) {
+                const differentAudience = candidatePosts.some(item => audienceFor(settings, item) !== 'legacy');
+                return finish(row, 'SKIPPED', differentAudience ? 'audience_excluded' : 'membership_ended');
+            }
             const { data: registered, error: deviceError } = await db.from('push_devices')
                 .select('id,provider,credential,browser,failure_count,enabled').eq('user_id', row.user_id);
             if (deviceError && deviceError.code !== '42P01') throw deviceError;

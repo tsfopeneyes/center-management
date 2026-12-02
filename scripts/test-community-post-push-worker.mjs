@@ -83,8 +83,19 @@ try {
     assert.equal(announcementDelivered.sent, 1);
     assert.equal(sentMessage.notification.title, '챌린지에 공지가 등록됐어요');
     assert.equal(sentMessage.notification.body, '커뮤니티에서 공지를 확인해 보세요.');
+    post.community_channels.notify_announcements = false;
+    const mutedAnnouncement = await deliverCommunityPostPush({ db, origin: 'https://app.schoolchurchimpact.org', now: daytime,
+        getFirebaseAccess: () => { throw new Error('Disabled announcements must not be sent'); }, webpush: null });
+    assert.equal(mutedAnnouncement.skipped, 1);
+    assert.equal(updates.at(-1).last_error_code, 'notifications_disabled');
     assert.equal(sentMessage.data.url, `https://app.schoolchurchimpact.org/community/${channelId}?from=push&post=${postId}`);
     post.is_announcement = false;
+    post.community_channels.notify_new_posts = false;
+    const mutedPost = await deliverCommunityPostPush({ db, origin: 'https://app.schoolchurchimpact.org', now: daytime,
+        getFirebaseAccess: () => { throw new Error('Disabled new posts must not be sent'); }, webpush: null });
+    assert.equal(mutedPost.skipped, 1);
+    assert.equal(updates.at(-1).last_error_code, 'notifications_disabled');
+    post.community_channels.notify_new_posts = true;
     membershipActive = false;
     hostProgram = { is_challenge: true, hosts: [{ host_id: userId }] };
     const hostDelivered = await deliverCommunityPostPush({ db, origin: 'https://app.schoolchurchimpact.org', now: daytime,
@@ -94,6 +105,33 @@ try {
     const removed = await deliverCommunityPostPush({ db, origin: 'https://app.schoolchurchimpact.org', now: daytime,
         getFirebaseAccess: async () => { throw new Error('Removed host'); }, webpush: null });
     assert.equal(removed.skipped, 1, 'Removed host is rechecked before sending');
+    const postSettings = post.community_channels;
+    postSettings.notify_announcements = true;
+    const deliveryArgs = { db, origin: 'https://app.schoolchurchimpact.org', now: daytime,
+        getFirebaseAccess: async () => ({ projectId: 'test', access: 'test' }), webpush: null };
+    for (const announcement of [false, true]) {
+        post.is_announcement = announcement;
+        const key = announcement ? 'announcement_push_audience' : 'new_post_push_audience';
+        const other = announcement ? 'new_post_push_audience' : 'announcement_push_audience';
+        postSettings[other] = 'legacy';
+        for (const [audience, isMember, isHost, expected] of [
+            ['hosts', false, true, true], ['hosts', true, false, false],
+            ['participants', true, false, true], ['participants', false, true, false],
+            ['both', true, false, true], ['both', false, true, true],
+            ['both', true, true, true], ['both', false, false, false],
+        ]) {
+            postSettings[key] = audience;
+            membershipActive = isMember;
+            hostProgram = { is_challenge: false, host_ids: isHost ? [userId] : [] };
+            const result = await deliverCommunityPostPush(deliveryArgs);
+            assert.equal(result.sent, Number(expected), JSON.stringify({ announcement, audience, isMember, isHost }));
+            if (!expected) assert.equal(updates.at(-1).last_error_code, 'audience_excluded');
+        }
+        delete postSettings[key];
+        delete postSettings[other];
+    }
+    post.is_announcement = false;
+    hostProgram = null;
     membershipActive = true;
 } finally { globalThis.fetch = originalFetch; }
 let ticks = 0;

@@ -13,7 +13,7 @@ const postSelect = `id,channel_id,author_id,content,is_hidden,is_announcement,an
     community_channel_comments(id,content,created_at,user_id,author:users!user_id(id,name,school,profile_image_url),community_channel_comment_reactions(user_id,emoji,users(id,name,school,profile_image_url)))`;
 
 const missingRpc = error => ['PGRST202', '42883'].includes(error?.code);
-const notificationFields = 'notify_new_posts,notify_announcements,notify_comments,notify_mentions';
+const notificationFields = 'notify_new_posts,notify_announcements,notify_comments,notify_mentions,new_post_push_audience,announcement_push_audience';
 
 export const communityChannelsApi = {
     async fetchProgramInvite(noticeId) {

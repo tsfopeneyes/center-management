@@ -1,5 +1,6 @@
 import { filterProgramUsersByRegions } from '../_shared/programPushRegions.mjs';
 import {attachCanonicalAccountRoles,isMasterStaff,isStaffProfile} from '../_shared/staffRoles.mjs';
+import { isRecruitmentOpenAtRegistration, otherLaunchPush } from './launch-dedupe.mjs';
 
 const checked=({data,error})=>{if(error)throw new Error(error.code||'database');return data;};
 
@@ -54,13 +55,15 @@ export async function deliverProgramPushPlans({db,sendUser,now=()=>new Date().to
     await db.from('program_push_jobs').update({state:'UNCERTAIN',last_error_code:'stale_claim'}).eq('state','SENDING').lt('updated_at',stale);
     const jobs=checked(await db.from('program_push_jobs').select('*').in('state',['PENDING','FAILED'])
         .lte('scheduled_at',now()).order('scheduled_at').limit(5));
+    // Prefer the publication alert when both launch jobs are due in this batch.
+    jobs.sort((a,b)=>Number(b.timing==='NOW')-Number(a.timing==='NOW'));
     for(const job of jobs) {
         const claimed=checked(await db.from('program_push_jobs').update({state:'SENDING',updated_at:now()})
             .eq('id',job.id).eq('state',job.state).select('id').maybeSingle());
         if(!claimed)continue;
         summary.jobs++;
         try {
-            const notice=checked(await db.from('notices').select('id,title,category,is_recruiting,is_private,program_status,recruitment_deadline,recruitment_start_at,recruitment_details_ready,target_regions,guest_properties')
+            const notice=checked(await db.from('notices').select('id,title,category,created_at,is_recruiting,is_private,program_status,recruitment_deadline,recruitment_start_at,recruitment_details_ready,target_regions,guest_properties')
                 .eq('id',job.notice_id).maybeSingle());
             const invalid=!notice || notice.category!=='PROGRAM' || !notice.is_recruiting || notice.is_private ||
                 ['CANCELLED','COMPLETED'].includes(notice.program_status) || !notice.recruitment_details_ready ||
@@ -69,15 +72,38 @@ export async function deliverProgramPushPlans({db,sendUser,now=()=>new Date().to
                 await db.from('program_push_jobs').update({state:'CANCELLED',last_error_code:'program_not_eligible',updated_at:now()}).eq('id',job.id);
                 continue;
             }
+            const checkLaunch = ['NOW', 'AT_START'].includes(job.timing)
+                && isRecruitmentOpenAtRegistration(notice.created_at, notice.recruitment_start_at);
             const users=await recipientUsers(db,job,notice);
             if(users.length)checked(await db.from('program_push_recipients').upsert(users.map(user=>({job_id:job.id,user_id:user.id})),{onConflict:'job_id,user_id',ignoreDuplicates:true}));
             const rows=users.length?checked(await db.from('program_push_recipients').select('*').eq('job_id',job.id).in('state',['PENDING','FAILED'])):[];
-            let success=0,failed=0;
+            let deferred = false;
             for(const row of rows) {
                 const user=users.find(item=>item.id===row.user_id);
                 const didClaim=checked(await db.from('program_push_recipients').update({state:'SENDING',updated_at:now()})
                     .eq('job_id',job.id).eq('user_id',row.user_id).in('state',['PENDING','FAILED']).select('user_id').maybeSingle());
                 if(!didClaim)continue;
+                if (checkLaunch) {
+                    let other;
+                    try {
+                        other = await otherLaunchPush(db, {
+                            noticeId: notice.id, timing: job.timing, userId: row.user_id, authUserId: user?.auth_user_id
+                        });
+                    } catch (error) {
+                        checked(await db.from('program_push_recipients').update({state:row.state,updated_at:now()})
+                            .eq('job_id',job.id).eq('user_id',row.user_id).eq('state','SENDING'));
+                        throw error;
+                    }
+                    if (other) {
+                        checked(await db.from('program_push_recipients').update({
+                            state:other === 'wait' ? row.state : 'SKIPPED',
+                            ...(other === 'covered' ? {failure_count:0,last_error_code:'launch_push_already_sent'} : {}),
+                            updated_at:now()
+                        }).eq('job_id',job.id).eq('user_id',row.user_id).eq('state','SENDING'));
+                        deferred ||= other === 'wait';
+                        continue;
+                    }
+                }
                 const notificationId=await stableId(`program-push:${job.id}:${row.user_id}`);
                 const bellBody=job.timing==='AT_START'
                     ? `${String(notice.title||'프로그램').slice(0,150)}\n프로그램 신청이 시작됐어요!`
@@ -92,7 +118,11 @@ export async function deliverProgramPushPlans({db,sendUser,now=()=>new Date().to
                 await db.from('program_push_recipients').update({state,device_count:result.deviceCount||0,success_count:result.successCount||0,
                     failure_count:result.failureCount||0,last_error_code:result.code||null,...(state==='SENT'?{sent_at:now()}:{}),updated_at:now()})
                     .eq('job_id',job.id).eq('user_id',row.user_id).eq('state','SENDING');
-                if(state==='SENT'||state==='SKIPPED')success++;else failed++;
+            }
+            if (deferred) {
+                checked(await db.from('program_push_jobs').update({state:'PENDING',updated_at:now()})
+                    .eq('id',job.id).eq('state','SENDING'));
+                continue;
             }
             const all=checked(await db.from('program_push_recipients').select('state,device_count,success_count,failure_count').eq('job_id',job.id));
             const uncertain=all.some(row=>row.state==='UNCERTAIN');

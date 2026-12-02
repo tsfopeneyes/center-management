@@ -44,6 +44,8 @@ const StudentHomeTab = ({
     homePrograms,
     responses,
     openNoticeDetail,
+    contentProgramOpen,
+    contentProgramViewerId,
     homeNotices,
     locationGroups,
     activeUserCountByGroup,
@@ -881,7 +883,7 @@ const StudentHomeTab = ({
                 })}
             </div>
 
-            {selectedContent&&<ContentPostModal post={selectedContent} returnScope="home" returnRegion={selectedRegion} restore={restore?.id===String(selectedContent.id)?restore:null} onClose={()=>{clearRestore();setSelectedContent(null)}}/>}
+            {selectedContent&&<ContentPostModal post={selectedContent} returnScope="home" returnRegion={selectedRegion} onOpenProgram={program=>openNoticeDetail(program,'contentProgram')} programDetailOpen={contentProgramOpen} viewerId={contentProgramViewerId} restore={restore?.id===String(selectedContent.id)?restore:null} onClose={()=>{clearRestore();setSelectedContent(null)}}/>}
 
         </>
     );

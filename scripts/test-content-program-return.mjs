@@ -1,5 +1,7 @@
+import { readFileSync } from 'node:fs';
+import { formatProgramDetailSchedule } from '../src/utils/programDetailSchedule.js';
 import assert from 'node:assert/strict';
-import { followContentProgram, readContentReturn, clearContentReturn } from '../src/utils/contentProgramReturn.js';
+import { followContentProgram, readContentReturn, clearContentReturn, getInternalContentProgramId } from '../src/utils/contentProgramReturn.js';
 const origin='https://app.schoolchurchimpact.org';
 const id='00000000-0000-0000-0000-000000000001';
 const base={origin,pathname:'/student',href:origin+'/student?preview=1'};
@@ -8,6 +10,10 @@ const browser={history,location:base};
 let target;
 const go=(href,options)=>{target={href,options}};
 const ordinary={button:0,preventDefault(){this.defaultPrevented=true}};
+assert.equal(getInternalContentProgramId({...ordinary},'/p/175?view=public',origin),175);
+assert.equal(getInternalContentProgramId({...ordinary},'/P/178',origin),178);
+for (const bad of ['https://other.org/p/175','/p/foo','/p/0','/p/9007199254740992','/content/175','/p/175/options']) assert.equal(getInternalContentProgramId({...ordinary},bad,origin),null);
+assert.equal(getInternalContentProgramId({...ordinary,ctrlKey:true},'/p/175',origin),null);
 const attrs={id,scope:'programs',scrollTop:215,card:{blockId:'featured',cardId:'card1'}};
 assert.equal(followContentProgram({...ordinary,ctrlKey:true},'/p/175?view=public',attrs,go,browser),false);
 assert.equal(followContentProgram({...ordinary},'https://example.com/p/175?view=public',attrs,go,browser),false);
@@ -25,3 +31,14 @@ clearContentReturn('programs',browser);
 assert.equal(readContentReturn('programs',browser),null);
 assert.deepEqual(history.state,{idx:3,key:'source',usr:{existing:true}});
 console.log('PASS: native back entry, originally selected card and scroll position, content-only in-app return, unrelated links untouched.');
+
+const recurring = {category:'PROGRAM',is_recruiting:true,guest_properties:{schedule_mode:'RECURRING',application_scope:'SESSION'}};
+assert.equal(formatProgramDetailSchedule(recurring,null),'신청 회차 준비 중');
+assert.equal(formatProgramDetailSchedule(recurring,{starts_at:'2026-12-02T16:00:00+09:00'}),'12/2(수) 오후 4시');
+assert.equal(formatProgramDetailSchedule({category:'PROGRAM',is_challenge:true,challenge_format:'ONLINE',program_start_date:'2026-12-01',program_end_date:'2026-12-24'}),'12/1(화) ~ 12/24(목)');
+for (const file of ['../src/pages/PublicProgramDetail.jsx','../src/components/student/NoticeModal.jsx']) {
+ const source=readFileSync(new URL(file,import.meta.url),'utf8');
+ for (const component of ['Title','Schedule','Intro','SessionFields','Hosts','MissionSection']) assert.ok(source.includes('<ProgramDetail'+component), file+' '+component);
+}
+const content=readFileSync(new URL('../src/components/student/modals/ContentPostModal.jsx',import.meta.url),'utf8');
+assert.ok(content.includes('readLinkedContentProgram(programId,viewerId)') && content.includes('priority:onOpenProgram?5:100') && content.includes('scrollRef.current.scrollTop=pausedScroll.current'));

@@ -15,6 +15,16 @@ export function clearContentReturn(scope, browser = globalThis.window) {
     browser.history.replaceState(remaining, '');
 }
 
+export function getInternalContentProgramId(event, href, origin = globalThis.location?.origin) {
+    if (!origin || !href || event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return null;
+    try {
+        const target = new URL(href, origin);
+        if (target.origin !== origin) return null;
+        const match = /^\/p\/([1-9]\d*)\/?$/i.exec(target.pathname);
+        return match && Number.isSafeInteger(Number(match[1])) ? Number(match[1]) : null;
+    } catch { return null; }
+}
+
 export function followContentProgram(event, href, context, navigate, browser = globalThis.window) {
     if (!browser || !context?.id || !uuid.test(context.id) || !scopes.has(context.scope) ||
         event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return false;

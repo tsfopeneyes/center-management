@@ -2480,6 +2480,8 @@ const StudentDashboard = () => {
                     homePrograms={homePrograms}
                     responses={responses}
                     openNoticeDetail={openNoticeDetailForStudent}
+                    contentProgramOpen={Boolean(selectedNotice && noticeContext === 'contentProgram')}
+                    contentProgramViewerId={isPreviewMode ? null : (hookData.effectiveUser || user)?.id}
                     homeNotices={tutorialHomeNotices}
                     locationGroups={locationGroups}
                     activeUserCountByGroup={activeUserCountByGroup}
@@ -2533,6 +2535,8 @@ const StudentDashboard = () => {
                     tutorialMode={showOnboardingTutorial && TUTORIAL_CENTER_STEPS.includes(tutorialSession.step)}
                     tutorialStep={tutorialSession.step}
                     tutorialResponses={tutorialResponses}
+                    contentProgramOpen={Boolean(selectedNotice && noticeContext === 'contentProgram')}
+                    contentProgramViewerId={isPreviewMode ? null : (hookData.effectiveUser || user)?.id}
                     onTutorialProgramOpen={handleTutorialProgramOpen}
                     onTutorialClose={closeTutorial}
                 />

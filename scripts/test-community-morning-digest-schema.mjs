@@ -53,5 +53,47 @@ INSERT INTO public.community_channel_comments(id,post_id,user_id,created_at) VAL
 `);
 assert.equal((await db.query('SELECT count(*)::int AS n FROM public.community_post_push_recipients')).rows[0].n, 1);
 assert.equal((await db.query('SELECT count(*)::int AS n FROM public.community_comment_push_recipients')).rows[0].n, 1);
+await db.exec(`
+CREATE SCHEMA community_security;
+CREATE FUNCTION public.community_channel_is_active(p_channel_id uuid) RETURNS boolean
+ LANGUAGE sql AS $$ SELECT EXISTS(SELECT 1 FROM public.community_channels c WHERE c.id=p_channel_id AND c.status='ACTIVE') $$;
+ALTER TABLE public.users ADD COLUMN status text;
+ALTER TABLE public.community_channels ADD COLUMN notify_new_posts boolean DEFAULT true,
+ ADD COLUMN notify_announcements boolean DEFAULT true;
+ALTER TABLE public.community_channel_posts ADD COLUMN is_announcement boolean NOT NULL DEFAULT false;
+CREATE TABLE public.notices (id bigint PRIMARY KEY, host_id uuid, host_ids uuid[], hosts jsonb);
+CREATE FUNCTION community_security.member_ids(p_channel_id uuid) RETURNS TABLE(user_id uuid)
+ LANGUAGE sql AS $$ SELECT r.user_id FROM public.notice_responses r JOIN public.community_channels c
+ ON c.source_notice_id=r.notice_id WHERE c.id=p_channel_id AND r.status='JOIN' $$;
+CREATE FUNCTION community_security.push_recipient_ids(p_channel_id uuid) RETURNS TABLE(user_id uuid)
+ LANGUAGE sql AS $$ SELECT m.user_id FROM community_security.member_ids(p_channel_id) m $$;
+`);
+await migration('20261202080000_community_post_push_audiences.sql');
+const host = id(3);
+const outside = id(4);
+await db.exec(`
+INSERT INTO public.users (id,status) VALUES ('${host}','active'), ('${outside}','active');
+INSERT INTO public.notices VALUES (91,'${host}',ARRAY['${joined}'::uuid],'[{"host_id":"${host}"}]');
+`);
+const audience = async postId => (await db.query(
+ 'SELECT user_id FROM public.community_post_push_recipients WHERE post_id=$1 ORDER BY user_id', [postId],
+)).rows.map(row => row.user_id);
+const publish = async (postId, isAnnouncement, when = '2026-12-02T03:00:00Z') => db.query(
+ 'INSERT INTO public.community_channel_posts (id,channel_id,author_id,created_at,is_announcement) VALUES ($1,$2,$3,$4,$5)',
+ [postId, channel, author, when, isAnnouncement],
+);
+await publish(id(300), false);
+assert.deepEqual(await audience(id(300)), [joined], 'legacy remains unchanged');
+await db.query("UPDATE public.community_channels SET new_post_push_audience='hosts',announcement_push_audience='participants' WHERE id=$1", [channel]);
+await publish(id(301), false);
+await publish(id(302), true);
+assert.deepEqual(await audience(id(301)), [joined, host], 'registered hosts only');
+assert.deepEqual(await audience(id(302)), [joined], 'participants only; author excluded');
+await db.query("UPDATE public.community_channels SET new_post_push_audience='both' WHERE id=$1", [channel]);
+await publish(id(303), false);
+assert.deepEqual(await audience(id(303)), [joined, host], 'dual role has one row');
+await publish(id(304), false, '2026-12-02T15:15:00Z');
+const afterMidnight = (await db.query('SELECT user_id FROM public.community_post_push_digests WHERE $1=ANY(post_ids) ORDER BY user_id', [id(304)])).rows;
+assert.deepEqual(afterMidnight.map(row => row.user_id), [joined, host], 'same exact audience before the morning digest');
 await db.close();
 console.log('Midnight posts and comments coalesce into one digest; daytime items queue separately.');

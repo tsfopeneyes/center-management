@@ -26,7 +26,7 @@ import ChallengeCommunityModal from '../../student/modals/ChallengeCommunityModa
 // Constants
 import { CATEGORIES } from './utils/constants';
 
-const AdminBoard = ({ mode = CATEGORIES.NOTICE, users, fetchData, setActiveMenu, initialNoticeId, onInitialNoticeOpened }) => {
+const AdminBoard = ({ mode = CATEGORIES.NOTICE, users, fetchData, setActiveMenu, initialNoticeId, onInitialNoticeOpened, detailOnly=false, initialDetailNotice=null, onDetailClose }) => {
     const [notices, setNotices] = useState([]);
     const [loading, setLoading] = useState(true);
     
@@ -37,7 +37,7 @@ const AdminBoard = ({ mode = CATEGORIES.NOTICE, users, fetchData, setActiveMenu,
 
     const [modalNotice, setModalNotice] = useState(null);
     const [feedbackNotice, setFeedbackNotice] = useState(null);
-    const [viewNotice, setViewNotice] = useState(null); // For NoticeModal
+    const [viewNotice, setViewNotice] = useState(initialDetailNotice); // For NoticeModal
     const [viewComments, setViewComments] = useState([]);
     const [viewComment, setViewComment] = useState('');
     const [todaySessionNotice, setTodaySessionNotice] = useState(null);
@@ -336,7 +336,8 @@ const AdminBoard = ({ mode = CATEGORIES.NOTICE, users, fetchData, setActiveMenu,
     }, []);
 
     return (
-        <div className="space-y-4 md:space-y-6 animate-fade-in-up">
+        <div className={detailOnly ? undefined : 'space-y-4 md:space-y-6 animate-fade-in-up'}>
+            {!detailOnly && <>
             <AdminBoardHeader 
                 mode={mode} 
                 showWriteForm={showWriteForm} 
@@ -480,6 +481,7 @@ const AdminBoard = ({ mode = CATEGORIES.NOTICE, users, fetchData, setActiveMenu,
                 )}
             </div>
 
+            </>}
             {/* Modals */}
             {modalNotice && (
                 <ParticipantModal 
@@ -530,7 +532,7 @@ const AdminBoard = ({ mode = CATEGORIES.NOTICE, users, fetchData, setActiveMenu,
                 <NoticeModal
                     fromAdmin={true}
                     notice={viewNotice}
-                    onClose={() => setViewNotice(null)}
+                    onClose={() => { setViewNotice(null); onDetailClose?.(); }}
                     user={adminUser}
                     responses={{}}
                     onResponse={() => {}}

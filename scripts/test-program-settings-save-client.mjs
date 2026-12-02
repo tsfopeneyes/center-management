@@ -50,7 +50,7 @@ const loadWith = (rows, missions = []) => {
         maybeSingle: async () => ({ data: rows[name]?.[id] ?? null, error: null }),
     }) }) }) };
     return new Function('supabase', 'challengeMissionsApi',
-        readSource.replace(/^import .*;\r?\n/gm, '').replace(/^export const /gm, 'const ')
+        readSource.replace(/^import .*;\r?\n/gm, '').replace(/^export const /gm, 'const ').replace(/^export async function /gm, 'async function ')
         + '\nreturn readProgramForEdit;'
     )(supabase, { fetchMissions: async () => missions });
 };
@@ -61,3 +61,16 @@ assert.deepEqual((await readChallenge(175)).challenge_missions, [{ id: 24 }]);
 await assert.rejects(loadWith({ notices: { 179: { category: 'PROGRAM' } } })(179));
 await assert.rejects(loadWith({ program_calendar_previews: { 179: { category: 'PROGRAM', is_program_preview: true, application_form_revision: 1 } } })(179));
 console.log('PASS: live edit read source, server revision preservation, no double write and preview rejection.');
+
+const fixtureLoadLinked = (row, sessions) => {
+    let called = null;
+    const supabase = { from: name => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({data:name==='notices'?row:null}) }) }) }) };
+    const programSessionsApi = { fetchOpen: async (ids, viewer) => { called = [ids,viewer]; return sessions; } };
+    const code = readSource.replace(/^import .*;\r?\n/gm,'').replace(/^export (?:const |async function )/gm, token => token.slice(7));
+    const load = new Function('supabase','programSessionsApi','usesDailySessionRsvp','getRecruitment','challengeMissionsApi', code + '\nreturn readLinkedContentProgram;')(supabase,programSessionsApi,n=>n.fixtureSession,n=>({canViewDetails: n.fixtureVisible!==false}),{fetchMissions:async()=>[]});
+    return {load,call:()=>called};
+};
+for(const row of [null,{id:179,category:'NOTICE'},{id:179,category:'PROGRAM',is_private:true},{id:179,category:'PROGRAM',is_program_preview:true},{id:179,category:'PROGRAM',fixtureVisible:false}]) assert.equal(await fixtureLoadLinked(row,{}).load(179),null);
+const session={id:'s1',my_response:{status:'JOIN'}}, linked=fixtureLoadLinked({id:179,category:'PROGRAM',fixtureSession:true},{179:{...session,open_sessions:[session]}});
+assert.deepEqual((await linked.load(179,'current-user')).open_sessions,[session]);
+assert.deepEqual(linked.call(),[[179],'current-user']);

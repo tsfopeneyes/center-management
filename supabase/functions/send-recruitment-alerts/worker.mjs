@@ -13,6 +13,22 @@ export async function deliverRecruitmentAlerts({store,send,now=()=>Date.now(),uu
             await store.release?.(row,attempt);
             summary.skipped++;continue;
         }
+        let launch;
+        try {
+            launch = await store.checkLaunch?.(current);
+        } catch {
+            await store.release(row, attempt);
+            summary.failed++;
+            continue;
+        }
+        if (launch) {
+            if (launch === 'wait') await store.release(row, attempt);
+            else await store.finish(current, attempt, {
+                delivery_state: 'sent', last_error_code: 'launch_push_already_sent'
+            });
+            summary.skipped++;
+            continue;
+        }
         // The bell is durable before FCM is attempted, even if the browser
         // suppresses an accepted push or Firebase credentials are unavailable.
         try {await store.notify(current);} catch {
