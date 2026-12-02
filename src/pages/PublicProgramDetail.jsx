@@ -1,6 +1,6 @@
 import BalancedProgramHostRows from '../components/common/BalancedProgramHostRows';
 import React, { useState, useEffect, useRef } from 'react';
-import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
+import { useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import { supabase } from '../supabaseClient';
 import { programFeedbackLoginPath } from '../utils/programFeedbackReminder';
 import { feedbackApi } from '../api/feedbackApi';
@@ -93,7 +93,8 @@ const PublicProgramDetail = () => {
     const fromFeedbackReminder = searchParams.get('feedback') === '1';
     const recruitmentNow = useCurrentTime();
     const navigate = useNavigate();
-    const goToStudentHome = () => navigate('/student?preview=1', { replace: true });
+    const fromContent = useLocation().state?.fromContent === true;
+    const goToStudentHome = () => fromContent ? navigate(-1) : navigate('/student?preview=1', { replace: true });
     const [notice, setNotice] = useState(null);
     const [loading, setLoading] = useState(true);
     const [timeLeft, setTimeLeft] = useState('');
@@ -832,7 +833,7 @@ const PublicProgramDetail = () => {
             {/* Header */}
             <div className="h-14 px-4 border-b border-gray-100 flex items-center justify-between bg-white sticky top-0 z-50">
                 <div className="flex items-center gap-3">
-                    <button type="button" onClick={goToStudentHome} aria-label="학생용 홈으로 돌아가기" className="-ml-2 p-2 hover:bg-gray-50 rounded-full transition">
+                    <button type="button" onClick={goToStudentHome} aria-label={fromContent ? "콘텐츠로 돌아가기" : "학생용 홈으로 돌아가기"} className="-ml-2 p-2 hover:bg-gray-50 rounded-full transition">
                         <ArrowLeft size={24} className="text-gray-900" aria-hidden="true" />
                     </button>
                     <div className="font-bold text-sm text-gray-900">프로그램 정보</div>

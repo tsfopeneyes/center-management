@@ -185,6 +185,14 @@ try {
     resultByTable.contents = result([content, { ...content, description: '{}' }]);
     assert.deepEqual((await listPublicContentPosts(signal)).map(post => post.name), ['워크숍 콘텐츠']);
     assert.ok(calls.at(-1).filters.some(filter => filter[0] === 'eq' && filter[1] === 'is_active' && filter[2] === true));
+    const shortUrl=publicContentPostUrl(id,17);
+    assert.equal(shortUrl,'https://app.schoolchurchimpact.org/c/17');
+    assert.equal(contentIdFromPublicLink(shortUrl), '17');
+    assert.equal(contentIdFromPublicLink('https://example.com/c/17'), null);
+    resultByTable.contents=result({...content,share_number:17});
+    assert.equal((await loadPublicContentPost('17',signal)).id,id);
+    assert.ok(calls.at(-1).filters.some(filter=>filter[0]==='eq'&&filter[1]==='share_number'&&filter[2]==='17'));
+    assert.ok(calls.at(-1).filters.some(filter=>filter[0]==='eq'&&filter[1]==='is_active'&&filter[2]===true));
     console.log('Applicant visibility: general and session applications, guest exclusion, read failures and direct URL validation passed.');
     console.log('Content prompts: UUID link, public-only reads, guest access, thumbnail, and hidden/non-post filtering passed.');
 } finally {

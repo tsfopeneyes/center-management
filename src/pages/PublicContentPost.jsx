@@ -1,5 +1,6 @@
+import {followContentProgram,readContentReturn,clearContentReturn} from '../utils/contentProgramReturn';
 import { createElement, useEffect, useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, MapPin } from 'lucide-react';
 import { ContentBlocks } from '../components/common/content/ContentBlocks';
 import ContentShareButton from '../components/common/ContentShareButton';
@@ -50,7 +51,10 @@ export function renderPublicContentBody(html) {
 }
 
 export default function PublicContentPost() {
-    const { id } = useParams();
+    const { id: legacyId, shareNumber } = useParams();
+    const id=shareNumber??legacyId;
+    const navigate=useNavigate();
+    const [returnState]=useState(()=>readContentReturn('public'));
     const [state, setState] = useState(null);
     const [reload, setReload] = useState(0);
     useEffect(() => {
@@ -62,6 +66,7 @@ export default function PublicContentPost() {
     }, [id, reload]);
     const current = state?.id === id && state.reload === reload ? state : null;
     const post = current?.post;
+    useEffect(()=>{if(post&&returnState?.id===String(post.id)){clearContentReturn('public');window.scrollTo(0,returnState.scrollTop||0)}},[post,returnState]);
     const body = useMemo(() => renderPublicContentBody(post?.body), [post?.body]);
     const image = publicContentWebUrl(post?.image_url);
 
@@ -74,10 +79,10 @@ export default function PublicContentPost() {
             </section> : <article className="overflow-hidden rounded-2xl bg-white">
                 {image && <ContentImage src={image} alt="" className="w-full" imageClassName="block max-h-[55dvh]" />}
                 <div className="p-6 sm:p-8">
-                    <div className="flex items-start justify-between gap-3"><h1 className="break-words text-2xl font-black tracking-tight text-tossGrey900 sm:text-3xl">{post.name}</h1><ContentShareButton id={post.id} title={post.name} summary={post.short_description}/></div>
+                    <div className="flex items-start justify-between gap-3"><h1 className="break-words text-2xl font-black tracking-tight text-tossGrey900 sm:text-3xl">{post.name}</h1><ContentShareButton id={post.id} title={post.name} summary={post.short_description} location={post.location} shareNumber={post.share_number}/></div>
                     {post.short_description && <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-6 text-tossGrey700">{post.short_description}</p>}
                     {post.location && <p className="mt-4 flex items-start gap-2 text-sm font-semibold text-tossGrey700"><MapPin className="mt-0.5 shrink-0 text-haifnRed" size={16} aria-hidden="true" />{post.location}</p>}
-                    {Array.isArray(post.blocks) ? <div className="mt-6 border-t border-tossGrey100 pt-5"><ContentBlocks blocks={post.blocks}/></div> : body && <div className="prose prose-sm mt-6 max-w-none overflow-x-auto break-words border-t border-tossGrey100 pt-5 text-tossGrey800">{body}</div>}
+                    {Array.isArray(post.blocks) ? <div className="mt-6 border-t border-tossGrey100 pt-5"><ContentBlocks blocks={post.blocks} openedCard={returnState?.id===String(post.id)?returnState.card:null} onFollowProgram={(event,href,card)=>followContentProgram(event,href,{scope:"public",id:String(post.id),scrollTop:window.scrollY,card},navigate)}/></div> : body && <div className="prose prose-sm mt-6 max-w-none overflow-x-auto break-words border-t border-tossGrey100 pt-5 text-tossGrey800">{body}</div>}
                 </div>
             </article>}
         </div>

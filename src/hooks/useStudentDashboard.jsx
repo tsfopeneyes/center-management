@@ -1,3 +1,4 @@
+import {readContentReturn} from '../utils/contentProgramReturn';
 import React, { useEffect, useRef, useState } from 'react';
 import { CATEGORIES, TAB_NAMES, RESPONSE_STATUS, BADGE_DEFINITIONS } from '../constants/appConstants';
 import { supabase } from '../supabaseClient';
@@ -56,7 +57,7 @@ export const useStudentDashboard = () => {
     const dataReload = useDataReload();
     const isPreviewMode = !auth.profile?.id
         && new URLSearchParams(window.location.search).get('preview') === '1';
-    const [activeTab, setActiveTab] = useState(TAB_NAMES.HOME);
+    const [activeTab, setActiveTab] = useState(() => readContentReturn('programs') ? TAB_NAMES.PROGRAMS : TAB_NAMES.HOME);
     const [loading, setLoading] = useState(!['authenticated', 'refreshing'].includes(auth.status));
 
     // Real-time Status State (Hook)
@@ -113,7 +114,7 @@ export const useStudentDashboard = () => {
         { id: 'haifn', label: '하이픈', isVisible: true }
     ]);
 
-    const [selectedRegion, setSelectedRegion] = useState('ALL'); // 'ALL', 'GANGDONG', 'GANGSEO'
+    const [selectedRegion, setSelectedRegion] = useState(() => readContentReturn()?.region || 'ALL'); // 'ALL', 'GANGDONG', 'GANGSEO'
 
     const handleTabChange = (tabName) => {
         setActiveTab(tabName);

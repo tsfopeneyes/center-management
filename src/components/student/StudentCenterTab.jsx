@@ -1,3 +1,4 @@
+import {useRestoreContentCard} from '../../hooks/useRestoreContentCard';
 import React, { useState, useEffect } from 'react';
 import { supabase } from '../../supabaseClient';
 import StudentProgramsTab from './StudentProgramsTab';
@@ -40,6 +41,7 @@ const StudentCenterTab = ({
     const [showBookingModal, setShowBookingModal] = useState(false);
     const [showMyBookings, setShowMyBookings] = useState(false);
     const [selectedContent, setSelectedContent] = useState(null);
+    const {restore,clearRestore}=useRestoreContentCard('programs',contents,setSelectedContent);
 
     // Get mapped center name based on student school/region
     // 강동 -> 하이픈, 강서 -> 이높플레이스
@@ -421,7 +423,7 @@ const StudentCenterTab = ({
                     onClose={() => setShowMyBookings(false)}
                 />
             )}
-            {selectedContent && <ContentPostModal post={selectedContent} onClose={()=>setSelectedContent(null)}/>}
+            {selectedContent && <ContentPostModal post={selectedContent} returnScope="programs" returnRegion={selectedRegion} restore={restore?.id===String(selectedContent.id)?restore:null} onClose={()=>{clearRestore();setSelectedContent(null)}}/>}
         </div>
     );
 };

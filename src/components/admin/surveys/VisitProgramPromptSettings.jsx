@@ -40,7 +40,8 @@ export default function VisitProgramPromptSettings({ programs }) {
 }
 
 function PromptForm({ label, initialValue, programs, contentCatalog }) {
-    const initialContentId = contentIdFromPublicLink(initialValue.url);
+    const initialKey=contentIdFromPublicLink(initialValue.url);
+    const initialContentId=contentCatalog.find(post=>String(post.share_number)===initialKey)?.id||initialKey;
     const initialMode = initialContentId ? 'content' : initialValue.url && initialValue.url !== publicProgramPromptUrl(initialValue.program_id) ? 'link' : 'program';
     const [mode, setMode] = useState(initialMode);
     const [draft, setDraft] = useState(initialValue);
@@ -54,7 +55,7 @@ function PromptForm({ label, initialValue, programs, contentCatalog }) {
     const selectedContent = contentCatalog.items.find(content => content.id === contentId);
     const isProgram = mode === 'program';
     const isContent = mode === 'content';
-    const destinationUrl = isProgram ? publicProgramPromptUrl(draft.program_id) : isContent ? publicContentPostUrl(contentId) : draft.url;
+    const destinationUrl = isProgram ? publicProgramPromptUrl(draft.program_id) : isContent ? publicContentPostUrl(contentId,contentCatalog.find(post=>String(post.id)===String(contentId))?.share_number) : draft.url;
     const previewUrl = normalizeProgramPromptUrl(destinationUrl);
     // Older records can have an application check attached to a custom URL.
     const existingLink = mode === 'link' && previewUrl && previewUrl === normalizeProgramPromptUrl(savedLegacyLink?.url) ? savedLegacyLink : null;

@@ -1,3 +1,4 @@
+import {readContentReturn} from '../utils/contentProgramReturn';
 import React, { useEffect, useState, useCallback } from 'react';
 import { supabase } from '../supabaseClient';
 import { useNavigate } from 'react-router-dom';
@@ -62,7 +63,7 @@ const AdminDashboard = () => {
     useFCM(currentAdmin);
     const [activeMenu, setActiveMenu] = useState(() => {
         const noticeId = new URLSearchParams(window.location.search).get('noticeId');
-        return noticeId ? 'PROGRAMS' : 'STATUS';
+        return readContentReturn('admin') ? 'CONTENTS' : noticeId ? 'PROGRAMS' : 'STATUS';
     }); // STATUS, BOARD, GALLERY, USERS, STATISTICS, LOGS, SETTINGS
     const [programNoticeToOpen, setProgramNoticeToOpen] = useState(() => new URLSearchParams(window.location.search).get('noticeId'));
     const [isMenuOpen, setIsMenuOpen] = useState(false);

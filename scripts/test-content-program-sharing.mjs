@@ -44,7 +44,7 @@ const url='https://app.schoolchurchimpact.org/content/sample';
 assert.equal(formatContentShareText('  Post title  ','Intro',url),['Post title','Intro',url].join('\n'));
 assert.equal(formatContentShareText('Post title','  ',url),['Post title',url].join('\n'));
 const share=await readFile('src/components/common/ContentShareButton.jsx','utf8');
-for(const code of ['navigator.share({text:message})','clipboard.writeText(message)','value={message}'])assert.ok(share.includes(code));
+for(const code of ['navigator.share({title,text:','clipboard.writeText(message)','value={message}'])assert.ok(share.includes(code));
 const editor=await readFile('src/components/common/content/BlockEditor.jsx','utf8');
 assert.ok(editor.includes('fetchContentProgramOptions()')&&editor.includes('program?.is_private===true'));
 const admin=await readFile('src/components/admin/contents/AdminContents.jsx','utf8');

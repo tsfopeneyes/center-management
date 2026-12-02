@@ -9,7 +9,7 @@ import {contentProgramHref,getContentTone} from '../../../utils/contentBlocks';
 export const blockImage=(url,alt,cls)=>url?<img src={url} alt={alt||''} loading="lazy" className={cls}/>:null;
 const date=(s)=>!s||!Number.isFinite(Date.parse(s))?'':new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',month:'numeric',day:'numeric',weekday:'short'}).format(new Date(s));
 
-export function ContentBlocks({blocks, programCatalog=null, preview=false}) {
+export function ContentBlocks({blocks, programCatalog=null, preview=false, onFollowProgram, openedCard}) {
  const [remote,setRemote]=useState(null);
  const ids=useMemo(()=>[...new Set(blocks.flatMap(b=>b.type==='programs'?b.ids:[]))], [blocks]);
  const lookupKey=programCatalog?'':ids.join(',');
@@ -28,7 +28,7 @@ export function ContentBlocks({blocks, programCatalog=null, preview=false}) {
   if(b.type==='cards'){
    return <section key={b.id} className="space-y-3">
     {b.title&&<h3 className="text-xl font-black tracking-tight">{b.title}</h3>}
-    <CardGrid block={b} preview={preview}/>
+    <CardGrid block={b} preview={preview} onFollowProgram={onFollowProgram} initialOpen={openedCard?.blockId===b.id?openedCard.cardId:null}/>
    </section>;
   }
   if(b.type==='programs'){
@@ -45,7 +45,7 @@ export function ContentBlocks({blocks, programCatalog=null, preview=false}) {
       <div className="min-w-0 flex-1"><h4 className="text-sm font-extrabold">{p.title}</h4>
       {when.length>0&&<p className="mt-1 flex items-center gap-1 text-xs text-tossGrey600"><CalendarDays size={13}/>{[...new Set(when)].join(' ~ ')}</p>}
       {status.label&&<p className="mt-1 text-xs font-bold text-tossGrey700">{status.label}</p>}</div>
-      {status.canViewDetails&&(!preview?<a href={contentProgramHref(href)} className="shrink-0 rounded-full bg-rose-50 px-3 py-2 text-xs font-bold text-rose-800">상세 보기</a>:<span className="shrink-0 text-xs font-bold text-rose-800">상세 보기</span>)}
+      {status.canViewDetails&&(!preview?<a href={contentProgramHref(href)} onClick={event=>onFollowProgram?.(event,contentProgramHref(href))} className="shrink-0 rounded-full bg-rose-50 px-3 py-2 text-xs font-bold text-rose-800">상세 보기</a>:<span className="shrink-0 text-xs font-bold text-rose-800">상세 보기</span>)}
      </article>;
     })}
    </section>;
@@ -53,8 +53,8 @@ export function ContentBlocks({blocks, programCatalog=null, preview=false}) {
   return null;
  })}</div>;
 }
-function CardGrid({block,preview}) {
- const [opened,setOpened]=useState(null);
+function CardGrid({block,preview,onFollowProgram,initialOpen}) {
+ const [opened,setOpened]=useState(initialOpen);
  const columns=block.columns===1?1:block.items.length===3?3:2;
  const groups=Array.from({length:Math.ceil(block.items.length/columns)},(_,i)=>block.items.slice(i*columns,(i+1)*columns));
  return groups.map((group,i)=>{
@@ -69,7 +69,7 @@ function CardGrid({block,preview}) {
     const style={backgroundColor:getContentTone(c.tone).color};
     const cls=`block min-w-0 w-full rounded-xl border p-2.5 text-left ${opened===c.id?'border-rose-400':'border-gray-200'}${c.url?'':' haifn-title-card'}`;
     return c.detail?<button type="button" key={c.id} id={`block-card-${block.id}-${c.id}`} aria-expanded={opened===c.id} aria-controls={`block-panel-${block.id}-${c.id}`} className={cls} style={style} onClick={()=>setOpened(v=>v===c.id?null:c.id)}>{face}</button>
-     :c.link?(preview?<div key={c.id} role="link" aria-disabled="true" className={cls} style={style}>{face}</div>:<a key={c.id} href={contentProgramHref(c.link)} className={cls} style={style}>{face}</a>):<div key={c.id} className={cls} style={style}>{face}</div>;
+     :c.link?(preview?<div key={c.id} role="link" aria-disabled="true" className={cls} style={style}>{face}</div>:<a key={c.id} href={contentProgramHref(c.link)} onClick={event=>onFollowProgram?.(event,contentProgramHref(c.link))} className={cls} style={style}>{face}</a>):<div key={c.id} className={cls} style={style}>{face}</div>;
    })}
    </div>
    {detail&&<div id={`block-panel-${block.id}-${detail.id}`} role="region" aria-labelledby={`block-card-${block.id}-${detail.id}`} className="rounded-xl border border-gray-200 p-4" style={{backgroundColor:getContentTone(detail.tone).color}}>
@@ -77,7 +77,7 @@ function CardGrid({block,preview}) {
     <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-tossGrey800">{detail.detail}</p>
     {detail.link&&(preview
       ?<span role="link" aria-disabled="true" className="haifn-card-cta">{detail.linkLabel||'자세히 보기'}</span>
-      :<a className="haifn-card-cta" href={contentProgramHref(detail.link)}>{detail.linkLabel||'자세히 보기'}</a>)}
+      :<a className="haifn-card-cta" href={contentProgramHref(detail.link)} onClick={event=>onFollowProgram?.(event,contentProgramHref(detail.link),{blockId:block.id,cardId:detail.id})}>{detail.linkLabel||'자세히 보기'}</a>)}
    </div>}
   </div>;
  });

@@ -1,3 +1,4 @@
+import {useRestoreContentCard} from '../../hooks/useRestoreContentCard';
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -96,6 +97,7 @@ const StudentHomeTab = ({
     const [homeContents, setHomeContents] = useState([]);
     const singleHomeContent = homeContents.length === 1;
     const [selectedContent, setSelectedContent] = useState(null);
+    const {restore,clearRestore}=useRestoreContentCard('home',homeContents,setSelectedContent);
     const contentScrollRef = useRef(null);
     const contentDragRef = useRef({ active: false, startX: 0, scrollLeft: 0, moved: false });
     const programDragRef = useRef({ active: false, container: null, startX: 0, scrollLeft: 0, moved: false });
@@ -879,7 +881,7 @@ const StudentHomeTab = ({
                 })}
             </div>
 
-            {selectedContent&&<ContentPostModal post={selectedContent} onClose={()=>setSelectedContent(null)}/>}
+            {selectedContent&&<ContentPostModal post={selectedContent} returnScope="home" returnRegion={selectedRegion} restore={restore?.id===String(selectedContent.id)?restore:null} onClose={()=>{clearRestore();setSelectedContent(null)}}/>}
 
         </>
     );

@@ -120,6 +120,7 @@ function App() {
                         <Route path="/welcome" element={<HaifnIntroduction />} />
                         <Route path="/p/:id" element={<PublicProgramDetail />} />
                         <Route path="/content/:id" element={<PublicContentPost />} />
+                        <Route path="/c/:shareNumber" element={<PublicContentPost />} />
                         {challengeQrRoutes.map(({ source, destination }) => (
                             <Route key={source} path={source} element={<Navigate to={destination} replace />} />
                         ))}
