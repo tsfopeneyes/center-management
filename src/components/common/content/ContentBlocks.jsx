@@ -21,6 +21,7 @@ export function ContentBlocks({blocks, programCatalog=null, preview=false}) {
  },[lookupKey]);
  const programs=new Map((programCatalog||remote||[]).filter(visibleProgram).map(p=>[String(p.id),p]));
  return <div className="space-y-7 break-words text-tossGrey900">{blocks.map(b=>{
+  if(b.type==='divider')return <hr key={b.id} className="w-full border-0 border-t border-tossGrey200"/>;
   if(b.type==='text')return <div key={b.id} className="prose prose-sm max-w-none text-tossGrey800" dangerouslySetInnerHTML={{__html:sanitizeBlockHtml(b.html)}}/>;
   if(b.type==='image')return b.url&&<figure key={b.id}>{blockImage(b.url,b.alt,'w-full rounded-2xl')}{b.caption&&<figcaption className="mt-2 text-center text-xs text-tossGrey600">{b.caption}</figcaption>}</figure>;
   if(b.type==='info')return <aside key={b.id} className="rounded-2xl p-4" style={{backgroundColor:getContentTone(b.tone).color}}>{b.title&&<h3 className="font-extrabold">{b.title}</h3>}<p className="mt-1 whitespace-pre-wrap text-sm leading-6">{b.text}</p></aside>;
@@ -32,7 +33,7 @@ export function ContentBlocks({blocks, programCatalog=null, preview=false}) {
   }
   if(b.type==='programs'){
    const resolved=b.ids.map(k=>programs.get(k)).filter(Boolean);
-   if(!resolved.length)return preview?<p key={b.id} className="rounded-xl bg-gray-50 p-3 text-xs text-gray-500">연결한 공개 프로그램이 여기에 표시돼요.</p>:null;
+   if(!resolved.length)return null;
    return <section key={b.id} className="space-y-3">
     {b.title&&<h3 className="text-xl font-black tracking-tight">{b.title}</h3>}
     {resolved.map(p=>{

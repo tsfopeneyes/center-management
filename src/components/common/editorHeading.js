@@ -59,3 +59,45 @@ export function applyEditorHeading(editor, level) {
     if (!selection.empty) chain.unsetMark('inlineHeading');
     return chain.run();
 }
+
+// A heading is bold by default. This mark lets the author opt out of the
+// default weight without removing the heading or altering its size.
+export const EditorNormalWeight = Mark.create({
+    name: 'editorNormalWeight',
+    priority: 90,
+    inclusive: true,
+    parseHTML() {
+        return [{ tag: 'span[data-editor-normal-weight="true"]', priority: 65, consuming: false }];
+    },
+    renderHTML() {
+        return ['span', { 'data-editor-normal-weight': 'true', style: 'font-weight: 400' }, 0];
+    },
+});
+
+function weightContext({ doc, selection, storedMarks }) {
+    const inspect = (marks, parent) => {
+        const has = name => marks.some(mark => mark.type.name === name);
+        const heading = parent?.type.name === 'heading' || has('inlineHeading');
+        const bold = !has('editorNormalWeight') && (heading || has('bold'));
+        return { heading, bold, explicitNormal: has('editorNormalWeight') };
+    };
+    if (selection.empty) return [inspect(storedMarks ?? selection.$from.marks(), selection.$from.parent)];
+    const result = [];
+    doc.nodesBetween(selection.from, selection.to, (node, pos, parent) => {
+        if (node.isText && pos < selection.to && pos + node.nodeSize > selection.from) result.push(inspect(node.marks, parent));
+    });
+    return result;
+}
+
+export function isEditorBold(editor) {
+    const selected = weightContext(editor.state);
+    return selected.length > 0 && selected.every(piece => piece.bold);
+}
+
+export function toggleEditorBold(editor) {
+    const selected = weightContext(editor.state);
+    const chain = editor.chain().focus();
+    if (!selected.some(piece => piece.heading || piece.explicitNormal)) return chain.toggleBold().run();
+    if (selected.every(piece => piece.bold)) return chain.unsetMark('bold').setMark('editorNormalWeight').run();
+    return chain.unsetMark('editorNormalWeight').setMark('bold').run();
+}

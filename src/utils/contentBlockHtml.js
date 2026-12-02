@@ -26,6 +26,7 @@ export const sanitizeBlockHtml = (value,doc=globalThis.document) => {
   for(const a of [...el.attributes])el.removeAttribute(a.name);
   for(const [key,val,test] of style)if(test.test(val))el.style.setProperty(key,val);
   if(/^[1-4]$/.test(attributes['data-editor-heading']||''))el.setAttribute('data-editor-heading',attributes['data-editor-heading']);
+  if(tagName==='SPAN' && attributes['data-editor-normal-weight']==='true') { el.setAttribute('data-editor-normal-weight','true'); el.style.setProperty('font-weight','400'); }
   if(tagName==='OL' && /^\d{1,5}$/.test(attributes.start||''))el.setAttribute('start',attributes.start);
   if(tagName==='IMG'){
    const src=safeContentUrl(attributes.src,true);if(!src){el.remove();return;}

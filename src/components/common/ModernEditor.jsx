@@ -9,7 +9,7 @@ import TextAlign from '@tiptap/extension-text-align';
 import Highlight from '@tiptap/extension-highlight';
 import { Color } from '@tiptap/extension-color';
 import TextStyle from '@tiptap/extension-text-style';
-import { InlineHeading, applyEditorHeading } from './editorHeading';
+import { EditorNormalWeight, InlineHeading, applyEditorHeading, isEditorBold, toggleEditorBold } from './editorHeading';
 import {
     Bold, Italic, Underline as UnderlineIcon,
     List, ListOrdered, Quote, Heading1, Heading2,
@@ -122,6 +122,7 @@ const ModernEditor = ({ content, onChange, placeholder = '내용을 입력하세
             LineHeight,
             StarterKit,
             InlineHeading,
+            EditorNormalWeight,
             Underline,
             Link.configure({
                 openOnClick: false,
@@ -228,7 +229,7 @@ const ModernEditor = ({ content, onChange, placeholder = '내용을 입력하세
                 </div>
 
                 <div className="flex items-center gap-1 border-r border-gray-200 pr-1 mr-1 shrink-0">
-                    <MenuButton onClick={() => editor.chain().focus().toggleBold().run()} isActive={editor.isActive('bold')} disabled={isCodeView} title="굵게"><Bold size={18} /></MenuButton>
+                    <MenuButton preserveSelection onClick={() => toggleEditorBold(editor)} isActive={isEditorBold(editor)} disabled={isCodeView} title="굵게"><Bold size={18} /></MenuButton>
                     <MenuButton onClick={() => editor.chain().focus().toggleItalic().run()} isActive={editor.isActive('italic')} disabled={isCodeView} title="기울임"><Italic size={18} /></MenuButton>
                     <MenuButton onClick={() => editor.chain().focus().toggleUnderline().run()} isActive={editor.isActive('underline')} disabled={isCodeView} title="밑줄"><UnderlineIcon size={18} /></MenuButton>
                     <MenuButton onClick={() => editor.chain().focus().toggleHighlight().run()} isActive={editor.isActive('highlight')} disabled={isCodeView} title="형광펜"><Highlighter size={18} /></MenuButton>
@@ -340,8 +341,11 @@ const ModernEditor = ({ content, onChange, placeholder = '내용을 입력하세
                     <BubbleMenu editor={editor} tippyOptions={{ duration: 100 }} className="flex items-center bg-gray-900 text-white rounded-lg shadow-xl overflow-hidden px-1 py-1">
                         <button
                             type="button"
-                            onClick={() => editor.chain().focus().toggleBold().run()}
-                            className={`p-1.5 rounded hover:bg-gray-800 transition ${editor.isActive('bold') ? 'text-blue-400' : 'text-white'}`}
+                            onMouseDown={event => event.preventDefault()}
+                            onClick={() => toggleEditorBold(editor)}
+                            aria-label="굵게"
+                            aria-pressed={isEditorBold(editor)}
+                            className={`p-1.5 rounded hover:bg-gray-800 transition ${isEditorBold(editor) ? 'text-blue-400' : 'text-white'}`}
                         >
                             <Bold size={16} />
                         </button>

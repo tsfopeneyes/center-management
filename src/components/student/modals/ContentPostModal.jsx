@@ -20,7 +20,7 @@ export default function ContentPostModal({ post, onClose, onEdit, onDelete, prev
               <h2 className="text-2xl font-black tracking-tight text-tossGrey900">{post.name}</h2>
               {post.short_description && <p className={`mt-2 text-sm font-medium leading-6 ${preview||Array.isArray(post.blocks)?'text-tossGrey900':'text-tossGrey600'}`}>{post.short_description}</p>}
             </div>
-            <div className="flex shrink-0 items-start gap-1">{!preview&&post.is_active===true&&<ContentShareButton id={post.id} title={post.name}/>}<button type="button" onClick={onClose} aria-label="콘텐츠 상세 닫기" className="shrink-0 rounded-full bg-tossGrey100 p-2.5 text-tossGrey500"><X size={20} /></button></div>
+            <div className="flex shrink-0 items-start gap-1">{!preview&&post.is_active===true&&<ContentShareButton id={post.id} title={post.name} summary={post.short_description}/>}<button type="button" onClick={onClose} aria-label="콘텐츠 상세 닫기" className="shrink-0 rounded-full bg-tossGrey100 p-2.5 text-tossGrey500"><X size={20} /></button></div>
           </div>
           {post.location&&<p className="mt-3 flex items-start gap-1.5 text-sm text-tossGrey700"><MapPin size={15} className="mt-0.5 shrink-0 text-haifnRed" aria-hidden="true"/>{post.location}</p>}
           <div className="mt-5 border-t border-tossGrey100 pt-4">{Array.isArray(post.blocks) ? <ContentBlocks blocks={post.blocks} preview={preview}/> : <div className="prose prose-sm max-w-none text-tossGrey800" dangerouslySetInnerHTML={{ __html: post.body }} />}</div>

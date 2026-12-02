@@ -4,7 +4,7 @@ import './blockFields.css';
 import { confirmApp } from '../../../utils/appDialog';
 import ModernEditor from '../ModernEditor';
 import {BLOCK_TYPES,CONTENT_TONES,getContentTone,moveItem,newBlock,newCard} from '../../../utils/contentBlocks';
-import {fetchContentPrograms,visibleProgram} from '../../../api/contentBlockPrograms';
+import {fetchContentProgramOptions} from '../../../api/contentBlockPrograms';
 
 const input='haifn-compose-field w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-normal';
 const button='rounded-lg border border-gray-200 bg-white px-2.5 py-2 text-xs font-bold disabled:opacity-30';
@@ -45,20 +45,24 @@ function Tone({value,set}){
   </div>
  </fieldset>;
 }
+const ProgramOptionTitle=({program})=><span className="flex min-w-0 flex-wrap items-center gap-1.5">
+ <span className="break-words">{program?.title||'찾을 수 없는 프로그램'}</span>
+ {program?.is_private===true&&<span className="rounded-md bg-gray-100 px-1.5 py-0.5 text-[11px] font-semibold text-gray-700">비공개</span>}
+</span>;
 function Programs({block,update,region}){
  const [data,setData]=useState([]),[search,setSearch]=useState(''),[state,setState]=useState('loading');
- useEffect(()=>{let on=true;fetchContentPrograms().then(rows=>{if(on){setData(rows.filter(visibleProgram));setState('ready')}}).catch(()=>{if(on)setState('error')});return()=>{on=false}},[]);
+ useEffect(()=>{let on=true;fetchContentProgramOptions().then(rows=>{if(on){setData(rows);setState('ready')}}).catch(()=>{if(on)setState('error')});return()=>{on=false}},[]);
  const found=new Map(data.map(p=>[String(p.id),p]));
  const available=data.filter(p=>(!region||!Array.isArray(p.target_regions)||!p.target_regions.length||p.target_regions.includes(region))&&!block.ids.includes(String(p.id))&&String(p.title||'').toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())).slice(0,100);
  return <div className="space-y-2">
-  <Field label="공개 프로그램 검색" placeholder="프로그램 이름으로 검색" value={search} set={setSearch}/>
+  <Field label="프로그램 검색" placeholder="프로그램 이름으로 검색" value={search} set={setSearch}/>
   {state==='ready'&&available.length>0&&<ul className="haifn-program-results" aria-label="검색 결과">{available.map(p=><li key={p.id}>
    <button type="button" className="haifn-program-result" aria-label={p.title+' 연결'} disabled={block.ids.length>=20} onClick={()=>update({ids:[...block.ids,String(p.id)]})}>
-    <span>{p.title}</span><span className="haifn-program-link"><Plus size={13} aria-hidden="true"/> 연결</span>
+    <ProgramOptionTitle program={p}/><span className="haifn-program-link"><Plus size={13} aria-hidden="true"/> 연결</span>
    </button>
   </li>)}</ul>}
-  {(state!=='ready'||!available.length)&&<p role="status" className="text-xs text-gray-500">{state==='loading'?'프로그램을 불러오는 중…':state==='error'?'프로그램을 불러오지 못했어요.':'연결할 공개 프로그램이 없어요.'}</p>}
-  {block.ids.map((id,i)=><div className="flex items-center justify-between gap-2 border-t py-2 text-xs" key={id}><span>{found.get(id)?.title||'현재 공개 목록에 없는 프로그램'}</span><Icons label="연결 프로그램" index={i} total={block.ids.length} onMove={d=>update({ids:moveItem(block.ids,i,d)})} onDelete={()=>update({ids:block.ids.filter(k=>k!==id)})}/></div>)}
+  {(state!=='ready'||!available.length)&&<p role="status" className="text-xs text-gray-500">{state==='loading'?'프로그램을 불러오는 중…':state==='error'?'프로그램을 불러오지 못했어요.':'연결할 프로그램이 없어요.'}</p>}
+  {block.ids.map((id,i)=><div className="flex items-center justify-between gap-2 border-t py-2 text-xs" key={id}><ProgramOptionTitle program={found.get(id)}/><Icons label="연결 프로그램" index={i} total={block.ids.length} onMove={d=>update({ids:moveItem(block.ids,i,d)})} onDelete={()=>update({ids:block.ids.filter(k=>k!==id)})}/></div>)}
  </div>;
 }
 function Cards({block,update,onUpload}){
@@ -97,6 +101,7 @@ export default function BlockEditor({blocks,onChange,onUpload,region}){
      {b.type==='image'&&<fieldset><legend className="mb-2 text-xs font-bold text-gray-700">이미지 (주소 또는 파일)<RequiredMark/></legend><div className="grid gap-2 sm:grid-cols-2"><Field label="이미지 주소" value={b.url} set={url=>update({url})}/><Upload onUpload={onUpload} onChange={url=>update({url})}/><Field label="캡션" value={b.caption} set={caption=>update({caption})}/></div></fieldset>}
      {b.type==='info'&&<><Field label="안내 내용" required area value={b.text} set={text=>update({text})}/><Tone value={b.tone} set={tone=>update({tone})}/></>}
      {b.type==='cards'&&<Cards block={b} update={update} onUpload={onUpload}/>}
+     {b.type==='divider'&&<hr className="my-2 border-0 border-t border-tossGrey300"/>}
      {b.type==='programs'&&<Programs block={b} update={update} region={region}/>}
     </div>
     <InsertBlock onAdd={type=>insert(i+1,type)} disabled={blocks.length>=60}/>

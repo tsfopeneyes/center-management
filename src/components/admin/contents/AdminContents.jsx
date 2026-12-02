@@ -45,7 +45,7 @@ export default function AdminContents(){
  const start=(row=null)=>{const sid=row?.school_id||centerSchools[0]?.id||'';setEditing(row?.id||null);setImageFile(null);setPreview(false);setFormError('');setForm(row?{school_id:row.school_id,name:row.name,locations:row.locations?.length?row.locations:(row.location?[row.location]:[]),short_description:row.short_description,body:row.body,blocks:row.blocks,image_url:row.image_url||'',is_active:row.is_active===true,sort_order:row.sort_order}:{...blank,blocks:[newBlock('text')],school_id:sid,locations:[centerSchools.find(s=>s.id===sid)?.region==='강서'?'이높플레이스':'2F SQUARE']});setWriting(true)};
  const save=async e=>{e.preventDefault();setFormError('');
  const blocks=Array.isArray(form.blocks)?normalizeBlocks(form.blocks).map(b=>b.type==='text'?{...b,html:sanitizeBlockHtml(b.html)}:b):null;
- const valid=blocks?blocks.length>0&&blocks.every(isCompleteBlock):Boolean(form.body.replace(/<[^>]*>/g,'').trim());
+ const valid=blocks?blocks.some(b=>b.type!=='divider')&&blocks.every(isCompleteBlock):Boolean(form.body.replace(/<[^>]*>/g,'').trim());
  if(!form.name.trim())return setFormError('글 제목을 입력해 주세요.');
  if(!form.locations.length)return setFormError('세부 위치를 하나 이상 선택해 주세요.');
  if(!valid)return setFormError('본문을 입력해 주세요. 필수 항목이 빠진 블록은 채우거나 지워 주세요.');
@@ -79,7 +79,7 @@ export default function AdminContents(){
    {formError&&<p ref={errorRef} tabIndex={-1} role="alert" className="mb-4 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-800">{formError}</p>}
 <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(260px,320px)]">
     <section aria-label="글 작성" className="haifn-compose-main min-w-0 overflow-hidden space-y-4 rounded-2xl border border-tossGrey200 bg-white p-4 sm:p-6">
-     <label className="block"><span className="mb-1 block text-xs font-bold text-gray-700">글 제목<RequiredMark/></span><input value={form.name} onChange={e=>setForm({...form,name:e.target.value})} placeholder="제목을 입력하세요" required className="w-full rounded-xl border border-gray-100 bg-gray-50 p-3 text-base font-normal outline-none transition focus:border-blue-500 focus:bg-white md:p-4 md:text-lg"/></label>
+     <label className="block"><span className="mb-1 block text-xs font-bold text-gray-700">글 제목<RequiredMark/></span><input value={form.name} onChange={e=>setForm({...form,name:e.target.value})} placeholder="제목을 입력하세요" required className="h-14 w-full rounded-xl border border-gray-100 bg-gray-50 px-4 text-base font-bold outline-none transition focus:border-blue-500 focus:bg-white md:text-lg"/></label>
      <input value={form.short_description} onChange={e=>setForm({...form,short_description:e.target.value})} placeholder="리스트에 보여질 한 줄 소개 멘트를 입력하세요" maxLength={100} className="w-full rounded-xl border border-gray-100 bg-gray-50 p-3 text-sm outline-none transition focus:border-blue-500 focus:bg-white md:text-base"/>
       <div className="border-t border-tossGrey200 pt-5">{Array.isArray(form.blocks)?<BlockEditor blocks={form.blocks} onChange={change=>setForm(f=>({...f,blocks:change(f.blocks)}))} onUpload={uploadContentImage} region={centerSchools.find(s=>s.id===form.school_id)?.region}/>:<>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2"><h3 className="text-base font-bold text-tossGrey900">본문</h3>

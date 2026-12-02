@@ -39,6 +39,7 @@ export function renderPublicContentBody(html) {
             if (href) return <a key={key} href={href} target="_blank" rel="noopener noreferrer">{children}</a>;
         }
         if (tag === 'span') {
+            if (node.getAttribute('data-editor-normal-weight') === 'true') return <span key={key} style={{fontWeight:400}}>{children}</span>;
             const heading = node.getAttribute('data-editor-heading');
             if (heading === '1' || heading === '2') return <span key={key} className={heading === '1' ? 'text-2xl font-bold' : 'text-xl font-bold'}>{children}</span>;
         }
@@ -73,7 +74,7 @@ export default function PublicContentPost() {
             </section> : <article className="overflow-hidden rounded-2xl bg-white">
                 {image && <ContentImage src={image} alt="" className="w-full" imageClassName="block max-h-[55dvh]" />}
                 <div className="p-6 sm:p-8">
-                    <div className="flex items-start justify-between gap-3"><h1 className="break-words text-2xl font-black tracking-tight text-tossGrey900 sm:text-3xl">{post.name}</h1><ContentShareButton id={post.id} title={post.name}/></div>
+                    <div className="flex items-start justify-between gap-3"><h1 className="break-words text-2xl font-black tracking-tight text-tossGrey900 sm:text-3xl">{post.name}</h1><ContentShareButton id={post.id} title={post.name} summary={post.short_description}/></div>
                     {post.short_description && <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-6 text-tossGrey700">{post.short_description}</p>}
                     {post.location && <p className="mt-4 flex items-start gap-2 text-sm font-semibold text-tossGrey700"><MapPin className="mt-0.5 shrink-0 text-haifnRed" size={16} aria-hidden="true" />{post.location}</p>}
                     {Array.isArray(post.blocks) ? <div className="mt-6 border-t border-tossGrey100 pt-5"><ContentBlocks blocks={post.blocks}/></div> : body && <div className="prose prose-sm mt-6 max-w-none overflow-x-auto break-words border-t border-tossGrey100 pt-5 text-tossGrey800">{body}</div>}
