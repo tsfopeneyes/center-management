@@ -40,11 +40,12 @@ for(const preview of [false,true]) assert.doesNotMatch(render(['12'],preview),/L
 const saved=normalizeBlocks([{id:'only',type:'programs',title:'Linked programs',ids:['12']}]);
 assert.deepEqual(saved[0].ids,['12']);
 assert.equal(toCompatibleBody(saved),'');
-const url='https://app.schoolchurchimpact.org/content/sample';
-assert.equal(formatContentShareText('  Post title  ','Intro',url),['Post title','Intro',url].join('\n'));
-assert.equal(formatContentShareText('Post title','  ',url),['Post title',url].join('\n'));
+const url='https://app.schoolchurchimpact.org/c/44';
+assert.equal(formatContentShareText('  JESUS, WHAT DO YOU WANT?  ','2026 CHRISTMAS POP-UP',url),`[JESUS, WHAT DO YOU WANT?]\n2026 CHRISTMAS POP-UP\n\n${url}`);
+assert.equal(formatContentShareText('Post title','  ',url),`[Post title]\n\n${url}`);
+assert.equal(formatContentShareText('Post title','Intro\r\n wrapped',url),`[Post title]\nIntro wrapped\n\n${url}`);
 const share=await readFile('src/components/common/ContentShareButton.jsx','utf8');
-for(const code of ['navigator.share({title,text:','clipboard.writeText(message)','value={message}'])assert.ok(share.includes(code));
+for(const code of ['navigator.share({text:message})','clipboard.writeText(message)','value={message}']) assert.ok(share.includes(code));
 const editor=await readFile('src/components/common/content/BlockEditor.jsx','utf8');
 assert.ok(editor.includes('fetchContentProgramOptions()')&&editor.includes('program?.is_private===true'));
 const admin=await readFile('src/components/admin/contents/AdminContents.jsx','utf8');
