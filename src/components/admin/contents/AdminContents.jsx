@@ -1,5 +1,5 @@
-import React,{useEffect,useMemo,useState} from 'react';
-import {ArrowDown,ArrowLeft,ArrowUp,ImagePlus,MapPin,Pencil,Plus,Store,Trash2} from 'lucide-react';
+import React,{useEffect,useMemo,useRef,useState} from 'react';
+import {ArrowDown,ArrowLeft,ArrowUp,Eye,ImagePlus,MapPin,Pencil,Plus,Store,Trash2} from 'lucide-react';
 import {supabase} from '../../../supabaseClient';
 import AdminPageHeader from '../common/AdminPageHeader';
 import ModernEditor from '../../common/ModernEditor';
@@ -12,6 +12,7 @@ import {cachedAccountProfileId,uploadAccountImage} from '../../../auth/accountMe
 import {isAccountAuthEnabled} from '../../../auth/accountAuthRuntime';
 import ContentPostModal from '../../student/modals/ContentPostModal';
 import ContentImage from '../../common/ContentImage';
+import { confirmApp } from '../../../utils/appDialog';
 
 const HAIFN_LOCATIONS=['B1F STAGE','2F SQUARE','3F ROUND','4F CONNECT 1','4F CONNECT 2','4F CONNECT 3','4F CONNECT ROOM','6F LOUNGE'];
 const blank={school_id:'',name:'',locations:[],short_description:'',body:'',blocks:null,image_url:'',is_active:true,sort_order:null};
@@ -27,17 +28,28 @@ export default function AdminContents(){
  const [rows,setRows]=useState([]),[schools,setSchools]=useState([]),[filter,setFilter]=useState('ALL');
  const [form,setForm]=useState(blank),[editing,setEditing]=useState(null),[writing,setWriting]=useState(false),[selected,setSelected]=useState(null),[saving,setSaving]=useState(false),[reordering,setReordering]=useState(false);
  const [imageFile,setImageFile]=useState(null),[preview,setPreview]=useState(false);
+ const [formError,setFormError]=useState(''),[coverPreview,setCoverPreview]=useState('');
+ const errorRef=useRef(null);
+ useEffect(()=>{if(formError)errorRef.current?.focus()},[formError]);
+ useEffect(()=>{
+  if(!imageFile){setCoverPreview('');return}
+  const localUrl=URL.createObjectURL(imageFile);
+  setCoverPreview(localUrl);
+  return ()=>URL.revokeObjectURL(localUrl);
+ },[imageFile]);
  const [visibilityPending,setVisibilityPending]=useState(null),[visibilityNotice,setVisibilityNotice]=useState(null);
  const load=async()=>{const [a,b]=await Promise.all([supabase.from('contents').select('*,schools(name,region)').order('created_at',{ascending:false}),supabase.from('schools').select('id,name,region').in('region',['강동','강서']).order('region')]);if(a.error)throw a.error;setRows(sortContentPosts((a.data||[]).map(parseContentPost).filter(Boolean)));setSchools(b.data||[])};
  useEffect(()=>{load().catch(()=>alert('콘텐츠를 불러오지 못했습니다.'));},[]);
  const visible=useMemo(()=>rows.filter(r=>filter==='ALL'||r.schools?.region===filter),[rows,filter]);
  const centerSchools=useMemo(()=>['강동','강서'].map(region=>schools.find(s=>s.region===region&&s.name===region)||schools.find(s=>s.region===region)).filter(Boolean),[schools]);
- const start=(row=null)=>{const sid=row?.school_id||centerSchools[0]?.id||'';setEditing(row?.id||null);setImageFile(null);setPreview(false);setForm(row?{school_id:row.school_id,name:row.name,locations:row.locations?.length?row.locations:(row.location?[row.location]:[]),short_description:row.short_description,body:row.body,blocks:row.blocks,image_url:row.image_url||'',is_active:row.is_active===true,sort_order:row.sort_order}:{...blank,blocks:[newBlock('text')],school_id:sid,locations:[centerSchools.find(s=>s.id===sid)?.region==='강서'?'이높플레이스':'2F SQUARE']});setWriting(true)};
- const save=async e=>{e.preventDefault();
+ const start=(row=null)=>{const sid=row?.school_id||centerSchools[0]?.id||'';setEditing(row?.id||null);setImageFile(null);setPreview(false);setFormError('');setForm(row?{school_id:row.school_id,name:row.name,locations:row.locations?.length?row.locations:(row.location?[row.location]:[]),short_description:row.short_description,body:row.body,blocks:row.blocks,image_url:row.image_url||'',is_active:row.is_active===true,sort_order:row.sort_order}:{...blank,blocks:[newBlock('text')],school_id:sid,locations:[centerSchools.find(s=>s.id===sid)?.region==='강서'?'이높플레이스':'2F SQUARE']});setWriting(true)};
+ const save=async e=>{e.preventDefault();setFormError('');
  const blocks=Array.isArray(form.blocks)?normalizeBlocks(form.blocks).map(b=>b.type==='text'?{...b,html:sanitizeBlockHtml(b.html)}:b):null;
  const valid=blocks?blocks.length>0&&blocks.every(isCompleteBlock):Boolean(form.body.replace(/<[^>]*>/g,'').trim());
- if(!form.name.trim()||!form.locations.length||!valid)return alert('제목과 위치를 입력하고 비어 있는 본문 블록을 채우거나 삭제해 주세요.');
- const compiled=blocks?toCompatibleBody(blocks):form.body;setSaving(true);try{let imageUrl=form.image_url.trim()||null;if(imageFile)imageUrl=await uploadContentImage(imageFile);const sortOrder=form.sort_order??(rows.filter(row=>row.school_id===form.school_id).length+1);const payload={school_id:form.school_id,name:form.name.trim(),category:'보드게임',image_url:imageUrl,is_active:form.is_active,description:serializeContentPost({...form,body:compiled,blocks,sort_order:sortOrder})};const r=editing?await supabase.from('contents').update(payload).eq('id',editing):await supabase.from('contents').insert(payload);if(r.error)throw r.error;setWriting(false);setImageFile(null);await load()}catch(error){console.error('Failed to save content post:',error);const detail=error?.message?`\n${error.message}`:'';alert(`콘텐츠를 저장하지 못했습니다.${detail}`)}finally{setSaving(false)}};
+ if(!form.name.trim())return setFormError('글 제목을 입력해 주세요.');
+ if(!form.locations.length)return setFormError('세부 위치를 하나 이상 선택해 주세요.');
+ if(!valid)return setFormError('본문을 입력해 주세요. 필수 항목이 빠진 블록은 채우거나 지워 주세요.');
+ const compiled=blocks?toCompatibleBody(blocks):form.body;setSaving(true);try{let imageUrl=form.image_url.trim()||null;if(imageFile)imageUrl=await uploadContentImage(imageFile);const sortOrder=form.sort_order??(rows.filter(row=>row.school_id===form.school_id).length+1);const payload={school_id:form.school_id,name:form.name.trim(),category:'보드게임',image_url:imageUrl,is_active:form.is_active,description:serializeContentPost({...form,body:compiled,blocks,sort_order:sortOrder})};const r=editing?await supabase.from('contents').update(payload).eq('id',editing):await supabase.from('contents').insert(payload);if(r.error)throw r.error;setWriting(false);setImageFile(null);await load()}catch(error){console.error('Failed to save content post:',error);const detail=error?.message?`\n${error.message}`:'';setFormError('저장하지 못했어요. 다시 시도해 주세요.'+detail)}finally{setSaving(false)}};
  const changeVisibility=async(row,isActive)=>{
   if(visibilityPending || row.is_active===isActive)return;
   setVisibilityPending(row.id);setVisibilityNotice(null);
@@ -52,36 +64,43 @@ export default function AdminContents(){
    setVisibilityNotice({error:true,text:'공개 상태를 바꾸지 못했습니다. 다시 시도해 주세요.'});
   }finally{setVisibilityPending(null);}
  };
- const remove=async row=>{if(!confirm(`'${row.name}' 게시글을 삭제할까요?`))return;const r=await supabase.from('contents').delete().eq('id',row.id);if(r.error)return alert('삭제하지 못했습니다.');setSelected(null);load()};
+ const remove=async row=>{if(!await confirmApp(row.name+' 게시글을 삭제하면 이용자 화면에서도 사라져요.',{title:'게시글을 삭제할까요?',confirmText:'삭제',tone:'danger'}))return;const r=await supabase.from('contents').delete().eq('id',row.id);if(r.error)return alert('삭제하지 못했습니다.');setSelected(null);load()};
  const move=async(row,direction)=>{const index=visible.findIndex(item=>item.id===row.id),target=index+direction;if(index<0||target<0||target>=visible.length||reordering)return;const reordered=[...visible];[reordered[index],reordered[target]]=[reordered[target],reordered[index]];setReordering(true);try{const results=await Promise.all(reordered.map((item,order)=>supabase.from('contents').update({description:serializeContentPost({...item,sort_order:order+1})}).eq('id',item.id)));const failed=results.find(result=>result.error);if(failed)throw failed.error;await load()}catch(error){console.error('Failed to reorder contents:',error);alert('콘텐츠 순서를 저장하지 못했습니다.')}finally{setReordering(false)}};
 
- if(writing)return <div className="haifn-editor-page space-y-6 animate-fade-in-up">
-   <AdminPageHeader title={editing?'콘텐츠 수정':'새 콘텐츠 작성'} subtitle="소개와 보유 중인 콘텐츠를 하나의 게시글로 작성합니다." icon={<Store/>} actions={<div className="flex flex-wrap gap-2"><button type="button" onClick={()=>setPreview(true)} className="rounded-xl bg-rose-800 px-5 py-3 text-sm font-bold text-white">이용자 화면 보기</button><button type="button" onClick={()=>setWriting(false)} className="flex items-center gap-2 rounded-xl bg-gray-100 px-5 py-3 text-sm font-bold text-gray-600"><ArrowLeft size={17}/>목록으로</button></div>}/>
-   <form onSubmit={save} className="space-y-6 rounded-3xl border border-gray-100 bg-white p-6 shadow-[0_8px_30px_rgb(0,0,0,0.04)] md:space-y-8 md:p-8">
-    <section className="space-y-4">
-     <label className="block"><span className="mb-1 block text-xs font-bold text-gray-700">게시글 제목<RequiredMark/></span><input value={form.name} onChange={e=>setForm({...form,name:e.target.value})} placeholder="제목을 입력하세요" required className="w-full rounded-xl border border-gray-100 bg-gray-50 p-3 text-base font-bold outline-none transition focus:border-blue-500 focus:bg-white md:p-4 md:text-lg"/></label>
+ if(writing)return <div className="haifn-editor-page"><form noValidate onSubmit={save}>
+   <header className="mb-5 flex flex-wrap items-end justify-between gap-3 border-b border-tossGrey200 pb-4">
+    <div><button type="button" onClick={()=>setWriting(false)} className="mb-2 inline-flex min-h-8 items-center gap-1.5 rounded-md text-sm font-semibold text-tossGrey700"><ArrowLeft size={16}/> 콘텐츠 목록</button>
+    <h2 className="text-2xl font-extrabold tracking-tight text-tossGrey900">{editing?'콘텐츠 수정':'새 콘텐츠 작성'}</h2></div>
+    <div className="flex flex-wrap items-center gap-2">
+     <button type="button" onClick={()=>setPreview(true)} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-tossGrey200 bg-white px-4 text-sm font-semibold text-tossGrey900 hover:bg-tossGrey50"><Eye size={17}/> 이용자 화면 보기</button>
+     <button disabled={saving} className="min-h-11 rounded-lg bg-haifnRed px-5 text-sm font-bold text-white hover:bg-haifnRedHover disabled:opacity-50">{saving?'저장 중…':'저장'}</button>
+    </div>
+   </header>
+   {formError&&<p ref={errorRef} tabIndex={-1} role="alert" className="mb-4 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-800">{formError}</p>}
+<div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(260px,320px)]">
+    <section aria-label="글 작성" className="haifn-compose-main min-w-0 overflow-hidden space-y-4 rounded-2xl border border-tossGrey200 bg-white p-4 sm:p-6">
+     <label className="block"><span className="mb-1 block text-xs font-bold text-gray-700">글 제목<RequiredMark/></span><input value={form.name} onChange={e=>setForm({...form,name:e.target.value})} placeholder="제목을 입력하세요" required className="w-full rounded-xl border border-gray-100 bg-gray-50 p-3 text-base font-normal outline-none transition focus:border-blue-500 focus:bg-white md:p-4 md:text-lg"/></label>
      <input value={form.short_description} onChange={e=>setForm({...form,short_description:e.target.value})} placeholder="리스트에 보여질 한 줄 소개 멘트를 입력하세요" maxLength={100} className="w-full rounded-xl border border-gray-100 bg-gray-50 p-3 text-sm outline-none transition focus:border-blue-500 focus:bg-white md:text-base"/>
-      {Array.isArray(form.blocks)?<BlockEditor blocks={form.blocks} onChange={change=>setForm(f=>({...f,blocks:change(f.blocks)}))} onUpload={uploadContentImage} region={centerSchools.find(s=>s.id===form.school_id)?.region}/>:<>
-      <div className="flex flex-wrap justify-end gap-2">
+      <div className="border-t border-tossGrey200 pt-5">{Array.isArray(form.blocks)?<BlockEditor blocks={form.blocks} onChange={change=>setForm(f=>({...f,blocks:change(f.blocks)}))} onUpload={uploadContentImage} region={centerSchools.find(s=>s.id===form.school_id)?.region}/>:<>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2"><h3 className="text-base font-bold text-tossGrey900">본문</h3>
        <button type="button" className="rounded-xl bg-rose-50 px-4 py-2 text-sm font-bold text-rose-800" onClick={()=>setForm(f=>({...f,blocks:legacyToBlocks(f.body)}))}>블록으로 편집</button>
       </div>
       <div className="min-h-[300px]"><ModernEditor content={form.body} onChange={body=>setForm(f=>({...f,body}))} onImageUpload={uploadContentImage} placeholder="내용을 입력하세요..."/></div>
-     </>}
+     </>}</div>
     </section>
 
-    <section className="border-t border-gray-50 pt-4">
+    <aside aria-label="게시 설정과 대표 이미지" className="space-y-4"><section className="rounded-2xl border border-tossGrey200 bg-white p-4 sm:p-5"><h3 className="mb-4 text-base font-bold text-tossGrey900">게시 설정</h3>
      <div className="space-y-4">
-      <div className="grid gap-4 md:grid-cols-2">
-       <Field label="공간"><select value={form.school_id} onChange={e=>{const s=centerSchools.find(x=>x.id===e.target.value);setForm({...form,school_id:e.target.value,locations:[s?.region==='강서'?'이높플레이스':'2F SQUARE']})}}>{centerSchools.map(s=><option key={s.id} value={s.id}>{centerLabel(s.region)}</option>)}</select></Field>
+      <div className="grid gap-4">
+       <Field label="센터"><select value={form.school_id} onChange={e=>{const s=centerSchools.find(x=>x.id===e.target.value);setForm({...form,school_id:e.target.value,locations:[s?.region==='강서'?'이높플레이스':'2F SQUARE']})}}>{centerSchools.map(s=><option key={s.id} value={s.id}>{centerLabel(s.region)}</option>)}</select></Field>
        <Field label="공개 상태"><select value={form.is_active?'public':'private'} onChange={e=>setForm(current=>({...current,is_active:e.target.value==='public'}))}><option value="public">공개</option><option value="private">비공개</option></select></Field>
-       <div><p className="ml-1 text-xs font-bold text-gray-400">세부 위치<RequiredMark/> (중복 선택 가능)</p><div className="mt-2 grid grid-cols-2 gap-2 rounded-xl border border-gray-100 bg-gray-50 p-3">{(centerSchools.find(s=>s.id===form.school_id)?.region==='강서'?['이높플레이스']:HAIFN_LOCATIONS).map(location=><label key={location} className={`flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-xs font-bold transition ${form.locations.includes(location)?'border-blue-200 bg-blue-50 text-blue-700':'border-transparent bg-white text-gray-600 hover:border-gray-200'}`}><input type="checkbox" checked={form.locations.includes(location)} onChange={()=>setForm(current=>({...current,locations:current.locations.includes(location)?current.locations.filter(item=>item!==location):[...current.locations,location]}))} className="h-4 w-4 accent-blue-600"/><span>{location}</span></label>)}</div></div>
+       <div><p className="ml-1 text-xs font-bold text-gray-400">세부 위치<RequiredMark/> </p><div className="mt-2 grid gap-1 sm:grid-cols-2 xl:grid-cols-1">{(centerSchools.find(s=>s.id===form.school_id)?.region==='강서'?['이높플레이스']:HAIFN_LOCATIONS).map(location=><label key={location} className={`flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-xs font-bold transition ${form.locations.includes(location)?'border-gray-200 bg-tossGrey50 text-tossGrey900':'border-transparent bg-white text-gray-600 hover:border-gray-200'}`}><input type="checkbox" checked={form.locations.includes(location)} onChange={()=>setForm(current=>({...current,locations:current.locations.includes(location)?current.locations.filter(item=>item!==location):[...current.locations,location]}))} className="h-4 w-4 accent-haifnRed"/><span>{location}</span></label>)}</div></div>
       </div>
      </div>
     </section>
-    <section className="space-y-4 border-t border-gray-50 pt-4"><p className="ml-1 text-xs font-bold text-gray-400">대표 이미지</p><div className="grid gap-3 md:grid-cols-2"><Field label="이미지 URL"><input value={form.image_url} onChange={e=>{setForm({...form,image_url:e.target.value});if(e.target.value)setImageFile(null)}} placeholder="https://"/></Field><label className="block"><span className="ml-1 text-xs font-bold text-gray-400">파일 업로드</span><span className="mt-2 flex min-h-[46px] cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-blue-200 bg-blue-50 px-4 text-sm font-bold text-blue-600 hover:bg-blue-100"><ImagePlus size={17}/>{imageFile?imageFile.name:'이미지 선택'}<input type="file" accept="image/*" className="hidden" onChange={e=>{const file=e.target.files?.[0]||null;setImageFile(file);if(file)setForm(f=>({...f,image_url:''}))}}/></span></label></div>{form.image_url&&<ContentImage src={form.image_url} alt="대표 이미지 미리보기" className="max-h-64 w-full rounded-2xl" imageClassName="max-h-64"/>}</section>
-    <div className="mt-8 flex justify-end gap-3 border-t border-gray-100 pt-6"><button type="button" onClick={()=>setWriting(false)} className="rounded-xl bg-gray-100 px-7 py-3.5 font-bold text-gray-600">취소</button><button disabled={saving} className="rounded-xl bg-blue-600 px-9 py-3.5 font-bold text-white disabled:opacity-50">{saving?'저장 중…':editing?'수정 완료':'등록하기'}</button></div>
-   </form>
-   {preview&&<ContentPostModal preview post={{...form,name:form.name||'게시글 제목',location:form.locations.join(', '),blocks:Array.isArray(form.blocks)?normalizeBlocks(form.blocks):null}} onClose={()=>setPreview(false)}/>}
+    <section className="space-y-3 rounded-2xl border border-tossGrey200 bg-white p-4 sm:p-5"><h3 className="text-base font-bold text-tossGrey900">대표 이미지</h3><div className="grid gap-3"><Field label="이미지 주소"><input value={form.image_url} onChange={e=>{setForm({...form,image_url:e.target.value});if(e.target.value)setImageFile(null)}} placeholder="https://"/></Field><label className="block"><span className="ml-1 text-xs font-bold text-gray-400">파일 업로드</span><span className="mt-2 flex min-h-[46px] cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-blue-200 bg-blue-50 px-4 text-sm font-bold text-blue-600 hover:bg-blue-100"><ImagePlus size={17}/>{imageFile?imageFile.name:'이미지 선택'}<input type="file" accept="image/*" className="hidden" onChange={e=>{const file=e.target.files?.[0]||null;setImageFile(file);if(file)setForm(f=>({...f,image_url:''}))}}/></span></label></div>{(coverPreview||form.image_url)&&<ContentImage src={coverPreview||form.image_url} alt="대표 이미지 미리보기" className="max-h-44 w-full rounded-2xl" imageClassName="max-h-44"/>}</section>
+</aside></div></form>
+   {preview&&<ContentPostModal preview post={{...form,image_url:coverPreview||form.image_url,name:form.name||'게시글 제목',location:form.locations.join(', '),blocks:Array.isArray(form.blocks)?normalizeBlocks(form.blocks):null}} onClose={()=>setPreview(false)}/>}
   </div>;
 
  return <div className="space-y-6 animate-fade-in-up">
@@ -94,4 +113,4 @@ export default function AdminContents(){
  </div>;
 }
 
-function Field({label,children}){return <label className="block"><span className="ml-1 text-xs font-bold text-gray-400">{label}</span>{React.cloneElement(children,{className:`mt-2 w-full rounded-xl border border-gray-100 bg-gray-50 p-3 text-sm font-semibold text-gray-800 outline-none transition focus:border-blue-500 focus:bg-white ${children.props.className||''}`})}</label>}
+function Field({label,children}){return <label className="block"><span className="ml-1 text-xs font-bold text-gray-400">{label}</span>{React.cloneElement(children,{className:`mt-2 w-full rounded-xl border border-gray-100 bg-gray-50 p-3 text-sm font-normal text-gray-800 outline-none transition focus:border-blue-500 focus:bg-white ${children.props.className||''}`})}</label>}

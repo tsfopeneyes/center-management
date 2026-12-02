@@ -15,6 +15,20 @@ export const safeContentUrl = (input, image = false) => {
  try { const u=new URL(value); return /^https?:$/.test(u.protocol)&&!u.username&&!u.password ? u.href : ''; }
  catch {return '';}
 };
+export function contentProgramHref(input, origin = globalThis.location?.origin) {
+ const link=safeContentUrl(input);
+ if(!link)return '';
+ try{
+  const canonical='https://app.schoolchurchimpact.org';
+  const url=new URL(link,origin||canonical);
+  if(url.origin!==canonical&&url.origin!==origin)return link;
+  const path=url.pathname.match(/^\/p\/([^/]+)\/?$/i);
+  if(!path||!programId(path[1]))return link;
+  url.searchParams.set('view','public');
+  return url.pathname+url.search+url.hash;
+ }catch{return link}
+}
+
 export const newCard=()=>({id:newId(),title:'',caption:'',detail:'',link:'',linkLabel:'',url:'',alt:'',tone:'neutral'});
 export const newBlock=(type)=>({id:newId(),type,title:'',...(type==='text'?{html:''}:type==='image'?{url:'',alt:'',caption:''}:type==='info'?{text:'',tone:'neutral'}:type==='cards'?{columns:2,items:[newCard()]}:{ids:[]})});
 export const legacyToBlocks = body => [{...newBlock('text'), html: typeof body==='string' ? body : ''}];

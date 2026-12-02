@@ -1,11 +1,12 @@
 import React,{useEffect,useId,useState} from 'react';
 import {ArrowUp,ArrowDown,Plus,Trash2} from 'lucide-react';
 import './blockFields.css';
+import { confirmApp } from '../../../utils/appDialog';
 import ModernEditor from '../ModernEditor';
 import {BLOCK_TYPES,CONTENT_TONES,getContentTone,moveItem,newBlock,newCard} from '../../../utils/contentBlocks';
 import {fetchContentPrograms,visibleProgram} from '../../../api/contentBlockPrograms';
 
-const input='w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm';
+const input='haifn-compose-field w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-normal';
 const button='rounded-lg border border-gray-200 bg-white px-2.5 py-2 text-xs font-bold disabled:opacity-30';
 export const RequiredMark=()=> <span aria-hidden="true" className="haifn-required-mark">*</span>;
 
@@ -63,7 +64,7 @@ function Programs({block,update,region}){
 function Cards({block,update,onUpload}){
  const setCard=(id,patch)=>update({items:block.items.map(c=>c.id===id?{...c,...patch}:c)});
  return <div className="space-y-3">
-  <Select label="나열 방식" value={String(block.columns)} set={v=>update({columns:Number(v)})}><option value="2">두 열</option><option value="1">한 열</option></Select>
+  <Select label="나열 방식" value={String(block.columns)} set={v=>update({columns:Number(v)})}><option value="2">자동 (카드 3장은 한 줄)</option><option value="1">한 열</option></Select>
   {block.items.map((c,i)=><fieldset key={c.id} className="space-y-3 rounded-xl border border-gray-200 p-3">
    <legend className="px-1 text-xs font-bold text-gray-500">카드 {i+1}</legend>
    <div className="flex justify-end"><Icons label={`카드 ${i+1}`} index={i} total={block.items.length} onMove={d=>update({items:moveItem(block.items,i,d)})} onDelete={()=>update({items:block.items.filter(x=>x.id!==c.id)})}/></div>
@@ -90,7 +91,7 @@ export default function BlockEditor({blocks,onChange,onUpload,region}){
    const update=d=>patch(b.id,d);
    return <React.Fragment key={b.id}>
     <div className="space-y-3 rounded-2xl border border-gray-200 p-3 md:p-4">
-     <div className="flex items-center justify-between"><h4 className="text-xs font-extrabold text-gray-700">{i+1}. {BLOCK_TYPES[b.type]}{['text','programs'].includes(b.type)&&<RequiredMark/>}</h4><Icons label={`${i+1}번 블록`} index={i} total={blocks.length} onMove={d=>onChange(xs=>moveItem(xs,i,d))} onDelete={()=>{if(window.confirm('이 블록을 삭제할까요?'))onChange(xs=>xs.filter(x=>x.id!==b.id))}}/></div>
+     <div className="flex items-center justify-between"><h4 className="text-xs font-extrabold text-gray-700">{i+1}. {BLOCK_TYPES[b.type]}{['text','programs'].includes(b.type)&&<RequiredMark/>}</h4><Icons label={`${i+1}번 블록`} index={i} total={blocks.length} onMove={d=>onChange(xs=>moveItem(xs,i,d))} onDelete={async()=>{if(await confirmApp('이 블록에 작성한 내용이 함께 지워져요.',{title:'블록을 삭제할까요?',confirmText:'삭제',tone:'danger'}))onChange(xs=>xs.filter(x=>x.id!==b.id))}}/></div>
      {['info','cards','programs'].includes(b.type)&&<Field label="블록 제목" required={b.type==='info'} value={b.title} set={title=>update({title})}/>}
      {b.type==='text'&&<ModernEditor content={b.html} onChange={html=>update({html})} onImageUpload={onUpload} placeholder="내용을 입력하세요..."/>}
      {b.type==='image'&&<fieldset><legend className="mb-2 text-xs font-bold text-gray-700">이미지 (주소 또는 파일)<RequiredMark/></legend><div className="grid gap-2 sm:grid-cols-2"><Field label="이미지 주소" value={b.url} set={url=>update({url})}/><Upload onUpload={onUpload} onChange={url=>update({url})}/><Field label="캡션" value={b.caption} set={caption=>update({caption})}/></div></fieldset>}
