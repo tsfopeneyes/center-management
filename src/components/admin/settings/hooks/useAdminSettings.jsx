@@ -10,6 +10,7 @@ import { getAccountAuthClient, isAccountAuthEnabled } from '../../../../auth/acc
 import { recoverCredentialSession } from '../../../../auth/credentialSessionRecovery';
 import {DEFAULT_ADMIN_SIDEBAR_CONFIG} from '../../../../constants/adminSidebarMenu';
 import { normalizeNotificationRouteConfig } from '../../../../utils/notificationRouteConfig';
+import { moveStudentDashboardItem, resolveStudentDashboardLayout, STUDENT_DASHBOARD_CONFIG_TITLE } from '../../../../utils/studentDashboardLayout';
 
 const useAdminSettings = ({ currentAdmin, locations, locationGroups, fetchData, users, allLogs, responses, schoolLogs, notices }) => {
     // 1. Profile State
@@ -69,14 +70,7 @@ const useAdminSettings = ({ currentAdmin, locations, locationGroups, fetchData, 
     const [editLocationId, setEditLocationId] = useState(null);
 
     // 4. Layout State
-    const DEFAULT_DASHBOARD_ITEMS = [
-        { id: 'operating_status', label: '센터 오픈 현황', isVisible: true, count: 0 },
-        { id: 'live_chat', label: '실시간 라이브 채팅', isVisible: true, count: 0 },
-        { id: 'notices', label: '공지사항', isVisible: true, count: 5 },
-        { id: 'programs', label: '프로그램 신청', isVisible: true, count: 10 }
-    ];
-
-    const [dashboardConfig, setDashboardConfig] = useState(DEFAULT_DASHBOARD_ITEMS);
+    const [dashboardConfig, setDashboardConfig] = useState(resolveStudentDashboardLayout);
     const [sidebarConfig, setSidebarConfig] = useState(DEFAULT_ADMIN_SIDEBAR_CONFIG);
     const [tabConfig, setTabConfig] = useState([
         { id: 'home', label: '홈', isVisible: true },
@@ -147,24 +141,13 @@ const useAdminSettings = ({ currentAdmin, locations, locationGroups, fetchData, 
                 .from('notices')
                 .select('content')
                 .eq('category', CATEGORIES.SYSTEM)
-                .eq('title', 'STUDENT_DASHBOARD_CONFIG')
+                .eq('title', STUDENT_DASHBOARD_CONFIG_TITLE)
                 .maybeSingle();
 
             if (dbData?.content) {
                 try {
                     const parsed = JSON.parse(dbData.content);
-                    if (Array.isArray(parsed)) {
-                        const filtered = parsed.filter(c => c.id !== 'gallery');
-                        const merged = DEFAULT_DASHBOARD_ITEMS.map(def => {
-                            const found = filtered.find(f => f.id === def.id);
-                            return found ? { ...def, ...found } : def;
-                        });
-                        const ordered = [
-                            ...filtered.map(f => merged.find(m => m.id === f.id)).filter(Boolean),
-                            ...merged.filter(m => !filtered.find(f => f.id === m.id))
-                        ];
-                        setDashboardConfig(ordered);
-                    }
+                    setDashboardConfig(resolveStudentDashboardLayout(parsed));
                 } catch (e) { console.error(e); }
             }
 
@@ -652,13 +635,7 @@ const useAdminSettings = ({ currentAdmin, locations, locationGroups, fetchData, 
 
     // --- Config Logics ---
     const handleMoveConfig = (index, direction) => {
-        const newConfig = [...dashboardConfig];
-        const targetIndex = index + direction;
-        if (targetIndex < 0 || targetIndex >= newConfig.length) return;
-        const temp = newConfig[index];
-        newConfig[index] = newConfig[targetIndex];
-        newConfig[targetIndex] = temp;
-        setDashboardConfig(newConfig);
+        setDashboardConfig(prev => moveStudentDashboardItem(prev, index, direction));
     };
 
     const handleUpdateConfig = (id, field, value) => {
@@ -674,11 +651,11 @@ const useAdminSettings = ({ currentAdmin, locations, locationGroups, fetchData, 
                 .from('notices')
                 .select('id')
                 .eq('category', CATEGORIES.SYSTEM)
-                .eq('title', 'STUDENT_DASHBOARD_CONFIG')
+                .eq('title', STUDENT_DASHBOARD_CONFIG_TITLE)
                 .maybeSingle();
 
             const payload = {
-                title: 'STUDENT_DASHBOARD_CONFIG',
+                title: STUDENT_DASHBOARD_CONFIG_TITLE,
                 content: JSON.stringify(dashboardConfig),
                 category: CATEGORIES.SYSTEM,
                 is_sticky: false,

@@ -3,6 +3,7 @@ import { getProgramButtons, validateProgramButtons } from '../../../../features/
 import { CATEGORIES, PROGRAM_TYPES } from '../utils/constants';
 import { fromKstInput, validateRecruitmentForm } from '../../../../utils/programRecruitment';
 import { materializeProgramApplicationForm, validateApplicationForm } from '../../../../features/programs/applicationFormModel';
+import { isFreeParticipationChallenge } from '../../../../utils/challengeParticipation';
 import { getChallengeProgress } from '../../../../utils/challengeProgress';
 
 const INITIAL_NOTICE_STATE = {
@@ -112,7 +113,7 @@ const useNoticeForm = (mode = CATEGORIES.NOTICE) => {
     }, []);
 
     const validateForm = useCallback(() => {
-        if (formData.is_challenge && formData.challenge_reward_criterion === 'COUNT') {
+        if (formData.is_challenge && !isFreeParticipationChallenge(formData) && formData.challenge_reward_criterion === 'COUNT') {
             const count = Number(formData.challenge_reward_count);
             const { total } = getChallengeProgress({ ...formData, guest_properties: null });
             if (!Number.isInteger(count) || count < 1 || count > total) return { isValid: false, message: `성공 횟수는 1회부터 전체 목표 ${total}회 사이로 입력해주세요.` };

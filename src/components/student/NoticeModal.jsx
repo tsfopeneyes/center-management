@@ -1,3 +1,4 @@
+import BalancedProgramHostRows from '../common/BalancedProgramHostRows';
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { ZoomIn, X, Calendar as CalendarIcon, User, Trash2, MapPin, Users, Upload, Clock, CheckCircle, Check, Sparkles, XCircle, ExternalLink, Dices, RefreshCw, Eye, FileText } from 'lucide-react';
@@ -8,6 +9,9 @@ import { isAccountAuthEnabled } from '../../auth/accountAuthRuntime';
 import { uploadAccountImage } from '../../auth/accountMedia';
 import { noticesApi } from '../../api/noticesApi';
 import { trackNoticeView } from '../../utils/noticeViewTracking';
+import ChallengeParticipantCards from './ChallengeParticipantCards';
+import OnlineChallengeMissionList from './components/OnlineChallengeMissionList';
+import { getOnlineChallengeMissionPeriod, isFreeParticipationChallenge } from '../../utils/challengeParticipation';
 import { countMissionCompletions, getChallengeProgress, requiredForChallengeMission } from '../../utils/challengeProgress';
 import ChallengeProgressSummary from '../common/ChallengeProgressSummary';
 import ChallengeSuccessDialog from '../common/ChallengeSuccessDialog';
@@ -55,12 +59,6 @@ const seededShuffle = (array, seed) => {
     return shuffled;
 };
 
-const ONLINE_MISSION_CARD_STYLE = {
-    card: 'border-[#E7D8C4] bg-[#FFFDF9]',
-    icon: 'bg-[#CF3A27] text-white shadow-[#F4DDD4]',
-    label: 'text-[#CF3A27]',
-};
-
 const formatCountdown = (deadline, now, prefix) => {
     const deadlineTime = Date.parse(deadline);
     if (!Number.isFinite(deadlineTime) || deadlineTime <= Number(now)) return '';
@@ -91,7 +89,9 @@ const NoticeModalContent = ({
     const recruitment = getRecruitment(notice, recruitmentNow);
     const recruitmentFinished = recruitment.status === 'CLOSED'
         || (notice.is_recruiting === false && notice.program_status !== 'CANCELLED');
-    const showChallengeParticipantDetails = fromAdmin || isAdminOrStaff(user)
+    const freeParticipation = isFreeParticipationChallenge(notice);
+    const missionPeriod = getOnlineChallengeMissionPeriod(notice, recruitmentNow);
+    const showChallengeParticipantDetails = (freeParticipation && Boolean(user?.id)) || fromAdmin || isAdminOrStaff(user)
         || (recruitmentFinished && (responses?.[notice.id] === 'JOIN' || tutorialMode));
     const [isEditing, setIsEditing] = useState(false);
     const [editedNotice, setEditedNotice] = useState({ ...notice });
@@ -156,13 +156,17 @@ const NoticeModalContent = ({
     const { open: showSuccessPopup, show: openSuccessPopup, close: closeSuccessPopup } = useChallengeSuccessMessage({
         challengeId: notice.id, userId: user.id,
         ready: loadedChallengeKey === `${notice.id}:${user.id}`,
-        eligible: responses?.[notice.id] === 'JOIN' && !fromAdmin && !isImpersonating && !tutorialMode,
+        eligible: (freeParticipation || responses?.[notice.id] === 'JOIN') && !fromAdmin && !isImpersonating && !tutorialMode,
         isSuccess: ownSuccessProgress.isSuccess,
         onCelebrate: () => confetti({ particleCount: 150, spread: 80, origin: { y: 0.6 } }),
     });
     const [selectedParticipantForMissions, setSelectedParticipantForMissions] = useState(null);
     const [showChallengeCommunity, setShowChallengeCommunity] = useState(false);
     const [challengeCommunityFilter, setChallengeCommunityFilter] = useState(null);
+    const openFreeChallenge = () => {
+        setChallengeCommunityFilter(null);
+        setShowChallengeCommunity(true);
+    };
     const [activeProgramButtonId, setActiveProgramButtonId] = useState(null);
     const [showFeedbackModal, setShowFeedbackModal] = useState(false);
     const [showAdminFeedbackModal, setShowAdminFeedbackModal] = useState(false);
@@ -289,6 +293,18 @@ const NoticeModalContent = ({
     const refreshChallengeProgress = async () => {
         if (notice?.is_challenge && notice?.id) {
             const request = ++challengeProgressRequest.current;
+            if (freeParticipation) {
+                const [roster, submissions] = await Promise.all([
+                    challengeMissionsApi.fetchFreeChallengeRoster(notice.id),
+                    challengeMissionsApi.fetchSubmissions(notice.id, 'ONLINE', { freeParticipation: true }),
+                ]);
+                if (request !== challengeProgressRequest.current) return;
+                setChallengeParticipantCount(roster.count);
+                setChallengeParticipants(roster.participants);
+                setChallengeSubmissions(submissions);
+                setLoadedChallengeKey(`${notice.id}:${user.id}`);
+                return;
+            }
             const canReadProgress = responses?.[notice.id] === 'JOIN' || fromAdmin || isAdminOrStaff(user) || tutorialMode || showChallengeParticipantDetails;
             const countQuery = supabase.from('notice_responses').select('*', { count: 'exact', head: true })
                 .eq('notice_id', notice.id).eq('status', 'JOIN');
@@ -314,7 +330,18 @@ const NoticeModalContent = ({
     useEffect(() => {
         refreshChallengeProgress().catch(error => console.error('Failed to fetch challenge progress:', error));
         return () => { challengeProgressRequest.current++; };
-    }, [notice?.id, notice?.is_challenge, notice?.guest_properties?.challenge_reward_criterion, notice?.guest_properties?.challenge_reward_count, notice?.guest_properties?.challenge_reward_percent, notice?.challenge_missions, responses, showChallengeParticipantDetails]);
+    }, [notice?.id, notice?.is_challenge, notice?.guest_properties?.challenge_reward_criterion, notice?.guest_properties?.challenge_reward_count, notice?.guest_properties?.challenge_reward_percent, notice?.challenge_missions, responses, showChallengeParticipantDetails, freeParticipation]);
+
+    const handleChallengeCommunityProgressChange = (submission) => {
+        if (submission && !freeParticipation && ownSuccessProgress.total === 1) {
+            setChallengeSubmissions(current => [
+                ...current.filter(item => item.post_id !== submission.post_id),
+                submission,
+            ]);
+        }
+        refreshChallengeProgress().catch(console.error);
+        onRefresh?.();
+    };
 
 
     const handleUploadMissionImage = async (missionId, file) => {
@@ -441,8 +468,7 @@ const NoticeModalContent = ({
             !isStudentPreviewOrStudent && (
                 context === 'admin' ||
                 isAdminOrStaff(user) ||
-                user?.is_admin ||
-                Boolean(localStorage.getItem('admin_user'))
+                (!user?.id && Boolean(localStorage.getItem('admin_user')))
             )
         )
     );
@@ -613,6 +639,12 @@ const NoticeModalContent = ({
         };
     }, [notice?.id, responses, teamButtonIds, notice.guest_properties?.team_shuffle_seed]);
     const { isEnded, isProgramStartTimeReached } = (() => {
+        if (notice.is_challenge && notice.challenge_format === 'ONLINE') {
+            return {
+                isEnded: missionPeriod.status === 'ENDED',
+                isProgramStartTimeReached: false,
+            };
+        }
         const isManuallyEnded = (notice.guest_properties?.is_ended ?? notice.is_ended) === true;
         if (isRecurringProgram(notice)) {
             const end = notice.program_end_date ? new Date(`${String(notice.program_end_date).slice(0, 10)}T23:59:59.999+09:00`) : null;
@@ -909,22 +941,7 @@ const NoticeModalContent = ({
                                             </div>
                                             
                                             {isOnlineChallenge ? (
-                                                <div className="space-y-3">
-                                                    {(notice.challenge_missions || []).map((mission, index) => {
-                                                        const style = ONLINE_MISSION_CARD_STYLE;
-                                                        return <div key={mission.id} className={`relative overflow-hidden rounded-[22px] border p-5 shadow-[0_8px_24px_rgba(15,23,42,0.035)] transition-all hover:-translate-y-0.5 hover:shadow-[0_12px_30px_rgba(15,23,42,0.07)] ${style.card}`}>
-                                                            <div className="relative z-[1] flex items-start gap-4">
-                                                                <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl shadow-lg ${style.icon}`}><Sparkles size={18}/></span>
-                                                                <div className="min-w-0 flex-1 pt-0.5">
-                                                                    <p className={`text-[10px] font-black uppercase tracking-[0.14em] ${style.label}`}>Mission {String(index + 1).padStart(2, '0')}</p>
-                                                                    <h4 className="mt-1.5 text-[16px] font-black tracking-[-0.02em] text-tossGrey900">{mission.title}</h4>
-                                                                    {mission.description && <p className="mt-2 whitespace-pre-wrap text-[13px] font-medium leading-5 text-tossGrey600">{mission.description}</p>}
-                                                                </div>
-                                                            </div>
-                                                            <span className={`pointer-events-none absolute -bottom-5 -right-2 text-[72px] font-black leading-none opacity-[0.045] ${style.label}`}>{index + 1}</span>
-                                                        </div>;
-                                                    })}
-                                                </div>
+                                                <OnlineChallengeMissionList key={notice.id} missions={notice.challenge_missions || []} />
                                             ) : (
                                                 <div className="bg-white border border-tossGrey200 rounded-toss-2xl p-5 shadow-[0_4px_20px_rgba(0,0,0,0.015)]">
                                                     <div className="flex items-center justify-around gap-2">
@@ -1133,9 +1150,9 @@ const NoticeModalContent = ({
                                                 참여자 현황
                                             </h3>
                                         </div>
-                                        <p className="mb-3 text-xs font-semibold text-slate-600">성공 기준: 총 {totalMissions}회 중 {successThreshold}회</p>
+                                        {!freeParticipation && <p className="mb-3 text-xs font-semibold text-slate-600">성공 기준: 총 {totalMissions}회 중 {successThreshold}회</p>}
                                         <div className="flex flex-col gap-2.5">
-                                            {!showChallengeParticipantDetails ? (
+                                            {!showChallengeParticipantDetails || (freeParticipation && challengeParticipants.length === 0 && challengeParticipantCount > 0) ? (
                                                 <div className="w-full rounded-2xl border border-[#E7D8C4] bg-[#FFFDF9] px-5 py-7 text-center text-sm font-extrabold text-[#544B43]">
                                                     {challengeParticipantCount === null ? '참여 인원을 불러오는 중이에요.' : `${challengeParticipantCount}명이 챌린지에 참여해요!`}
                                                 </div>
@@ -1144,33 +1161,8 @@ const NoticeModalContent = ({
                                                     첫 번째 참여자가 되어보세요.
                                                 </div>
                                             ) : (
-                                                challengeParticipants.map((challenger) => {
-                                                    const participantSubmissions = challengeSubmissions.filter(item => item.participant_id === challenger.user_id && (isOnlineChallenge ? item.is_valid !== false : item.status === 'COMPLETED'));
-                                                    const { completed: completedCount, isSuccess, remaining: participantRemaining } = getChallengeProgress(notice, participantSubmissions);
-
-                                                    return (
-                                                        <button
-                                                            key={challenger.user_id} 
-                                                            type="button"
-                                                            className="w-full px-4 py-3 flex items-center gap-3 cursor-pointer hover:bg-[#FFFDF9] transition-colors border border-[#E7D8C4] rounded-2xl bg-white text-left hover:border-[#CF3A27]/40 hover:shadow-toss-subtle"
-                                                            onClick={() => setSelectedParticipantForMissions(challenger)}
-                                                        >
-                                                            <span className="text-xs font-black text-tossGrey850 truncate w-20 shrink-0">
-                                                                {challenger.users?.name?.replace('(guest)', '')}
-                                                            </span>
-                                                            {totalMissions <= 20 ? <span className="flex flex-1 flex-wrap gap-1" aria-label={`${completedCount}/${totalMissions} 완료`}>
-                                                                {Array.from({ length: totalMissions }, (_, progressIndex) => <span key={progressIndex} className={`h-3 w-3 rounded-full border ${progressIndex < completedCount ? 'border-[#CF3A27] bg-[#CF3A27]' : 'border-[#D9C8B2] bg-white'}`}/>) }
-                                                            </span> : <span className="h-2 flex-1 overflow-hidden rounded-full bg-[#F4DDD4]"><span className="block h-full rounded-full bg-[#CF3A27]" style={{ width: `${totalMissions ? (completedCount / totalMissions) * 100 : 0}%` }}/></span>}
-                                                            <span className={`text-[10px] font-black px-2 py-1 rounded-full whitespace-nowrap ${
-                                                                isSuccess 
-                                                                    ? 'bg-[#F8DF53] text-[#5A4610]' 
-                                                                    : 'bg-tossGrey50 text-tossGrey500'
-                                                            }`}>
-                                                                {completedCount}/{totalMissions} {isSuccess ? '성공' : `진행 · ${participantRemaining}회 남음`}
-                                                            </span>
-                                                        </button>
-                                                    );
-                                                })
+                                                <ChallengeParticipantCards notice={notice} participants={challengeParticipants}
+                                                    submissions={challengeSubmissions} onSelect={setSelectedParticipantForMissions}/>
                                             )}
                                         </div>
                                     </div>
@@ -1190,41 +1182,12 @@ const NoticeModalContent = ({
                                         </div>
                                     ))}
                                     
-                                    {/* Hosts without one-liners: grouped together in one card */}
-                                    {(() => {
-                                        const noOneLinerHosts = hostUsers.filter(h => !h.one_liner || h.one_liner.trim() === '');
-                                        if (noOneLinerHosts.length === 0) return null;
-                                        
-                                        const count = noOneLinerHosts.length;
-                                        let avatarSize = "w-10 h-10";
-                                        let nameSize = "text-xs";
-                                        let textSize = "text-xs";
-                                        
-                                        if (count >= 7) {
-                                            avatarSize = "w-7 h-7";
-                                            nameSize = "text-[10px]";
-                                            textSize = "text-[9px]";
-                                        } else if (count === 6) {
-                                            avatarSize = "w-8 h-8";
-                                            nameSize = "text-[11px]";
-                                            textSize = "text-[10px]";
-                                        } else if (count <= 3) {
-                                            avatarSize = "w-12 h-12";
-                                            nameSize = "text-sm";
-                                            textSize = "text-xs";
-                                        }
-                                        
-                                        return (
-                                            <div className="flex flex-row items-center justify-center gap-2 sm:gap-4 bg-tossGrey50/85 border border-tossGrey100/40 rounded-toss-xl p-5 shadow-toss-subtle w-full">
-                                                {noOneLinerHosts.map(host => (
-                                                    <div key={host.id} className="flex flex-col items-center gap-1 text-center min-w-0 flex-1">
-                                                        <UserAvatar user={host} size={avatarSize} textSize={textSize} />
-                                                        <span className={`font-extrabold text-tossGrey900 ${nameSize} truncate w-full`}>{host.name}</span>
-                                                    </div>
-                                                ))}
-                                            </div>
-                                        );
-                                    })()}
+                                    <BalancedProgramHostRows
+                                        hosts={hostUsers.filter(h => !h.one_liner || h.one_liner.trim() === '')}
+                                        className="bg-tossGrey50/85 border border-tossGrey100/40 rounded-toss-xl shadow-toss-subtle"
+                                        nameClassName="text-tossGrey900"
+                                        renderAvatar={(host, size) => <UserAvatar user={host} size={size} textSize="text-xs" />}
+                                    />
                                 </div>
                             )}
 
@@ -1537,7 +1500,7 @@ const NoticeModalContent = ({
                                              onClick={async () => {
                                              const feedbackEnabled = notice.enable_feedback === true || notice.guest_properties?.enable_feedback === true;
                                              const confirmationMessage = feedbackEnabled
-                                                 ? '프로그램을 지금 종료하시겠습니까?\n\n종료하면 [종료된 프로그램] 상태로 변경되며, 참가했던 학생들에게 피드백 작성 버튼이 노출됩니다.'
+                                                 ? '프로그램을 지금 종료하시겠습니까?\n\n종료하면 [종료된 프로그램] 상태로 변경되며, 신청을 완료한 학생들에게 피드백 작성 버튼이 노출됩니다.'
                                                  : '프로그램을 지금 종료하시겠습니까?\n\n종료하면 [종료된 프로그램] 상태로 변경됩니다.';
                                              if (window.confirm(confirmationMessage)) {
                                                  try {
@@ -1597,9 +1560,9 @@ const NoticeModalContent = ({
                             </div>
                      ) : notice.is_recruiting === false ? (
                             <div className="p-4">
-                                <div className="w-full rounded-toss-xl bg-tossSuccess/10 py-3.5 text-center text-sm font-black text-tossSuccess">
-                                    신청 없이 참여할 수 있어요!
-                                </div>
+                                {freeParticipation
+                                    ? !notice.is_private && <button type="button" onClick={() => openFreeChallenge()} className="w-full rounded-toss-xl bg-[#CF3A27] py-3.5 text-sm font-bold text-white">커뮤니티 입장</button>
+                                    : <div className="w-full rounded-toss-xl bg-tossSuccess/10 py-3.5 text-center text-sm font-black text-tossSuccess">신청 없이 참여할 수 있어요!</div>}
                             </div>
                      ) : isEnded || hasProgramStartActions(notice, recruitmentNow) ? (
                             /* 일반 신청 프로그램은 시작 시각부터 취소 대신 피드백을 표시합니다. */
@@ -1766,7 +1729,7 @@ const NoticeModalContent = ({
                                           const authText = mStatus.auth_text;
                                           const canOpenThread = notice.challenge_format === 'ONLINE'
                                               && notice.community_enabled
-                                              && (fromAdmin || isAdminOrStaff(user) || responseDetails[notice.id]?.status === 'JOIN');
+                                              && (freeParticipation || fromAdmin || isAdminOrStaff(user) || responseDetails[notice.id]?.status === 'JOIN');
                                          
                                          return (
                                              <div
@@ -1838,7 +1801,7 @@ const NoticeModalContent = ({
                      </div>
                  );
              })()}
-             {showChallengeCommunity && (isAdmin || hasConfirmedApplication) && <ChallengeCommunityModal notice={notice} user={user} initialFilter={challengeCommunityFilter} onClose={() => { setShowChallengeCommunity(false); setChallengeCommunityFilter(null); }} onMissionCompleted={() => { refreshChallengeProgress().catch(console.error); onRefresh?.(); }} />}
+             {showChallengeCommunity && (isAdmin || hasConfirmedApplication || (freeParticipation && !notice.is_private)) && <ChallengeCommunityModal notice={notice} user={user} initialFilter={challengeCommunityFilter} onClose={() => { setShowChallengeCommunity(false); setChallengeCommunityFilter(null); }} onMissionCompleted={handleChallengeCommunityProgressChange} />}
             {activeProgramButton && <ProgramButtonDialog key={activeProgramButton.id} button={activeProgramButton}
                 participants={participantsForButton(activeProgramButton)} userId={user?.id}
                 onClose={() => setActiveProgramButtonId(null)} />}

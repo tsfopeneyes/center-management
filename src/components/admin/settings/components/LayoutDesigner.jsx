@@ -76,12 +76,14 @@ const LayoutDesigner = ({
                                 <div className="flex flex-col gap-1">
                                     <button
                                         onClick={() => handleMoveConfig(index, -1)}
-                                        disabled={index === 0 || sidebarConfig[index - 1]?.groupIndex !== item.groupIndex}
+                                        disabled={index === 0}
+                                        aria-label={item.label + ' 위로 이동'}
                                         className="p-1 text-gray-400 hover:text-blue-600 disabled:opacity-0"
                                     ><ArrowUp size={16} /></button>
                                     <button
                                         onClick={() => handleMoveConfig(index, 1)}
                                         disabled={index === dashboardConfig.length - 1}
+                                        aria-label={item.label + ' 아래로 이동'}
                                         className="p-1 text-gray-400 hover:text-blue-600 disabled:opacity-0"
                                     ><ArrowDown size={16} /></button>
                                 </div>
@@ -115,7 +117,7 @@ const LayoutDesigner = ({
                             </div>
 
                             <div className="flex items-center gap-6">
-                                {item.id !== 'operating_status' && item.id !== 'live_chat' && (
+                                {['notices', 'programs'].includes(item.id) && (
                                     <div className="flex items-center gap-2">
                                         <span className="text-xs font-bold text-gray-500">노출 개수</span>
                                         <input
@@ -130,6 +132,8 @@ const LayoutDesigner = ({
                                 )}
                                 <button
                                     onClick={() => handleUpdateConfig(item.id, 'isVisible', !item.isVisible)}
+                                    aria-label={item.label + (item.isVisible ? ' 숨기기' : ' 보이기')}
+                                    aria-pressed={item.isVisible}
                                     className={`p-2.5 rounded-xl transition-all ${item.isVisible ? 'bg-blue-50 text-blue-600 shadow-sm' : 'bg-gray-200 text-gray-500'}`}
                                 >
                                     {item.isVisible ? <Eye size={18} /> : <EyeOff size={18} />}
@@ -138,7 +142,7 @@ const LayoutDesigner = ({
                         </div>
                     ))}
                 </div>
-                <p className="mt-4 text-[10px] text-gray-400 leading-relaxed">* 학생 대시보드 홈 탭에 표시되는 섹션의 순서와 노출 개수를 설정합니다. 상하 화살표로 순서를 변경하세요.</p>
+                <p className="mt-4 text-[10px] text-gray-400 leading-relaxed">* 학생 화면 메인 탭에 표시되는 카드의 순서를 위·아래 화살표로 변경하세요. 콘텐츠는 공개 항목이 있을 때만 표시됩니다.</p>
             </div>
 
             {/* Admin Sidebar Layout Customization */}

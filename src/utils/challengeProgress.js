@@ -1,3 +1,5 @@
+import { isFreeParticipationChallenge } from './challengeParticipation.js';
+
 // Mission posts remain unlimited. Daily progress counts calendar days rather
 // than posts so several posts today cannot complete tomorrow's requirement.
 export const countMissionCompletions = (mission, submissions = []) => {
@@ -28,7 +30,8 @@ export const getChallengeProgress = (notice, submissions = []) => {
     const total = missions.reduce((sum, mission) => sum + requiredForChallengeMission(notice, mission), 0);
     const completed = missions.reduce((sum, mission) => sum + Math.min(requiredForChallengeMission(notice, mission), countMissionCompletions(mission, valid)), 0);
     const settings = notice.guest_properties || notice;
-    const criterion = settings.challenge_reward_criterion || 'ALL';
+    const criterion = isFreeParticipationChallenge(notice)
+        ? 'FIRST_MISSION' : settings.challenge_reward_criterion || 'ALL';
     const count = /^[0-9]{1,9}$/.test(String(settings.challenge_reward_count ?? '')) ? Math.max(1, Number(settings.challenge_reward_count)) : 1;
     const percent = /^[0-9]{1,3}$/.test(String(settings.challenge_reward_percent ?? '')) ? Math.min(100, Math.max(1, Number(settings.challenge_reward_percent))) : 100;
     // Do not silently lower a saved count if the mission total is later reduced.

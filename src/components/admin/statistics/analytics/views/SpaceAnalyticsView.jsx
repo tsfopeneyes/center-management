@@ -37,7 +37,7 @@ const SpaceAnalyticsView = ({ hookData }) => {
                 spaceData={spaceData} 
             />
             
-            <WelcomeQrStatistics hookData={hookData} />
+            {hookData.selectedLocationGroupId === 'ALL' && <WelcomeQrStatistics hookData={hookData} />}
 
             {(!showTrend || !showHeatmap) && (
                 <div className="md:col-span-2 flex flex-col md:flex-row justify-center items-center gap-3 py-4">

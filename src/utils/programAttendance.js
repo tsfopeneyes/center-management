@@ -1,10 +1,5 @@
 import { supabase } from '../supabaseClient';
 import { getKSTDateString } from './dateUtils';
-import {
-    normalizeGuestIdentityName,
-    normalizeGuestIdentitySchool,
-} from './userUtils';
-
 export const getProgramsScheduledForDate = (programs, dateString) => (programs || []).filter(program => {
     if (!program?.program_date || !dateString) return false;
     return String(program.program_date).slice(0, 10) === dateString;
@@ -29,47 +24,16 @@ export const markTodayProgramAttendance = async (userId, now = new Date()) => {
     if (todayPrograms.length === 0) return { matchedNoticeIds: [], programs: [] };
 
     const programIds = todayPrograms.map(program => program.id);
-    let attendanceUserIds = [userId];
-
-    // A legacy/program guest and a QR check-in guest can have different IDs.
-    // Expand only to profiles with the exact same normalized name and school.
-    // Ambiguous attendance is rejected below unless a single applicant can be
-    // identified for each program.
-    const { data: checkedInProfiles, error: checkedInProfileError } = await supabase
-        .from('users')
-        .select('id, name, school, user_group')
-        .eq('id', userId)
-        .limit(1);
-    if (checkedInProfileError) throw checkedInProfileError;
-    const checkedInProfile = checkedInProfiles?.[0];
-
-    if (checkedInProfile) {
-        const cleanName = normalizeGuestIdentityName(checkedInProfile.name);
-        const { data: identityCandidates, error: identityError } = await supabase
-            .from('users')
-            .select('id, name, school, user_group')
-            .in('name', [cleanName, `${cleanName}(guest)`]);
-        if (identityError) throw identityError;
-
-        const cleanSchool = normalizeGuestIdentitySchool(checkedInProfile.school);
-        attendanceUserIds = [...new Set((identityCandidates || [])
-            .filter(candidate =>
-                normalizeGuestIdentityName(candidate.name) === cleanName &&
-                normalizeGuestIdentitySchool(candidate.school) === cleanSchool
-            )
-            .map(candidate => candidate.id))];
-        if (!attendanceUserIds.includes(userId)) attendanceUserIds.push(userId);
-    }
-
+    // Cross-profile guest matches are handled by the verified kiosk flow.
     const { data: responses, error: responsesError } = await supabase
         .from('notice_responses')
         .select('id, notice_id, user_id')
-        .in('user_id', attendanceUserIds)
+        .eq('user_id', userId)
         .in('notice_id', programIds)
         .eq('status', 'JOIN');
     if (responsesError) throw responsesError;
 
-    // If two same-name/same-school profiles both applied to the same program,
+    // If duplicate responses exist for the same profile and program,
     // do not guess which response is genuine. An administrator can reconcile
     // that exceptional duplicate explicitly.
     const unambiguousResponses = (responses || []).filter(response =>

@@ -5,9 +5,9 @@ import { newQuestion, QUESTION_TYPES, validateDefinition } from '../../utils/sur
 const TYPE_ICONS = { short: Type, text: MessageSquareText, choice: Check, multiple: ListChecks, star: Star };
 
 // Keep the multi-question editor visually aligned with the legacy survey editor.
-export default function SurveyDefinitionEditor({ initial, onSave, onCancel, busy, allowTemplate = false, allowPublicAddress = false, initialPublicSlug = '', requirePublicSlug = false, compact = false, connections = [] }) {
+export default function SurveyDefinitionEditor({ initial, onSave, onCancel, busy, allowTemplate = false, templateOnly = false, allowPublicAddress = false, initialPublicSlug = '', requirePublicSlug = false, compact = false, connections = [] }) {
     const [value, setValue] = useState(initial || { title: '', description: '', questions: [newQuestion()] });
-    const [saveAsTemplate, setSaveAsTemplate] = useState(false);
+    const [saveAsTemplate, setSaveAsTemplate] = useState(templateOnly);
     const [publicSlug, setPublicSlug] = useState(initialPublicSlug || '');
     const [linkPolicies, setLinkPolicies] = useState(() => Object.fromEntries(connections.map(link => [link.id, { frequency: link.frequency || 'EVERY_VISIT', is_default: !!link.is_default }])));
     const [error, setError] = useState('');
@@ -39,7 +39,7 @@ export default function SurveyDefinitionEditor({ initial, onSave, onCancel, busy
     };
 
     return <div className={`space-y-7 rounded-[24px] border border-[#f2f4f6] bg-white p-5 ${compact ? '' : 'shadow-sm md:p-7'}`}>
-        <div className="flex flex-col justify-between gap-3 border-b border-gray-100 pb-5 md:flex-row md:items-center"><div><p className="text-xs font-bold text-blue-600">{compact ? '프로그램 설문' : '통합 설문'}</p><h2 className="mt-1 text-xl font-bold text-gray-900">{initial ? '설문 편집' : '새 설문 만들기'}</h2><p className="mt-1 text-sm text-gray-500">질문을 추가하고 순서와 응답 유형을 설정합니다.</p></div><button type="button" onClick={onCancel} className="self-start rounded-xl px-3 py-2 text-sm font-bold text-gray-500 hover:bg-gray-50">취소</button></div>
+        <div className="flex flex-col justify-between gap-3 border-b border-gray-100 pb-5 md:flex-row md:items-center"><div><p className="text-xs font-bold text-blue-600">{compact ? '프로그램 설문' : '통합 설문'}</p><h2 className="mt-1 text-xl font-bold text-gray-900">{templateOnly ? (initial ? '템플릿 복제' : '새 템플릿 만들기') : initial ? '설문 편집' : '새 설문 만들기'}</h2><p className="mt-1 text-sm text-gray-500">질문을 추가하고 순서와 응답 유형을 설정합니다.</p></div><button type="button" onClick={onCancel} className="self-start rounded-xl px-3 py-2 text-sm font-bold text-gray-500 hover:bg-gray-50">취소</button></div>
 
         {allowTemplate && <label className="flex cursor-pointer items-center justify-between rounded-2xl border border-violet-100 bg-violet-50 p-4"><span><strong className="block text-sm text-violet-900">설문 템플릿으로 저장</strong><span className="mt-1 block text-xs font-medium text-violet-600">프로그램을 만들 때 질문 구성을 불러와 사용할 수 있습니다.</span></span><input type="checkbox" checked={saveAsTemplate} onChange={event => setSaveAsTemplate(event.target.checked)} className="h-5 w-5 rounded border-violet-300 text-violet-600" /></label>}
 

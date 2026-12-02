@@ -1,13 +1,17 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useAuth } from '../../../auth/AuthProvider';
-import { claimDailyVisitProgramPrompt, loadVisitProgramPrompt } from '../../../utils/visitProgramPrompts';
+import { useBodyScrollLock } from '../../../hooks/useModalClose';
+import { claimDailyVisitProgramPrompt, loadVisitProgramPrompt, loadVisitProgramThumbnail } from '../../../utils/visitProgramPrompts';
 
 export default function VisitProgramPrompt({ visit, wait = false }) {
     const auth = useAuth();
     const verifiedProfileId = auth.status === 'authenticated' ? auth.profile?.id : null;
     const [prompt, setPrompt] = useState(null);
+    const [thumbnail, setThumbnail] = useState(null);
+    const shownRef = useRef(false);
     const dialogRef = useRef(null);
+    const headingRef = useRef(null);
     const headingId = useId();
     const descriptionId = useId();
     const visitId = visit?.id;
@@ -15,15 +19,17 @@ export default function VisitProgramPrompt({ visit, wait = false }) {
     const locationName = visit?.locationName;
     const userId = visit?.userId;
     const nativeDialog = typeof HTMLDialogElement !== 'undefined' && typeof HTMLDialogElement.prototype.showModal === 'function';
+    useBodyScrollLock(Boolean(prompt));
 
     useEffect(() => {
-        setPrompt(null);
-        if (!visitId || wait) return;
+        if (!visitId || wait || shownRef.current) return;
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), 3500);
         loadVisitProgramPrompt({ event, locationName, userId, verifiedProfileId, signal: controller.signal })
             .then(result => {
-                if (!controller.signal.aborted && result) setPrompt(result);
+                if (controller.signal.aborted || !result || !claimDailyVisitProgramPrompt(result, userId)) return;
+                shownRef.current = true;
+                setPrompt(result);
             })
             .catch(error => {
                 if (!controller.signal.aborted) console.warn('Visit program prompt unavailable:', error.message);
@@ -37,25 +43,34 @@ export default function VisitProgramPrompt({ visit, wait = false }) {
 
     useEffect(() => {
         const dialog = dialogRef.current;
-        if (!dialog || wait || (nativeDialog && dialog.open)) return;
-        if (!claimDailyVisitProgramPrompt(prompt, userId)) {
-            setPrompt(null);
+        if (!dialog) return;
+        if (!nativeDialog) {
+            headingRef.current?.focus({ preventScroll: true });
             return;
         }
-        if (nativeDialog) dialog.showModal();
-        else dialog.querySelector('button')?.focus();
-    }, [prompt, userId, wait, nativeDialog]);
+        const preventDismiss = event => event.preventDefault();
+        dialog.addEventListener('cancel', preventDismiss);
+        if (!dialog.open) dialog.showModal();
+        headingRef.current?.focus({ preventScroll: true });
+        return () => dialog.removeEventListener('cancel', preventDismiss);
+    }, [prompt, nativeDialog]);
 
     useEffect(() => {
         if (!prompt) return;
-        const dismissRestoredPage = event => { if (event.persisted) setPrompt(null); };
-        window.addEventListener('pageshow', dismissRestoredPage);
-        return () => window.removeEventListener('pageshow', dismissRestoredPage);
+        if (prompt.destinationType === 'content') {
+            setThumbnail(prompt.thumbnail);
+            return;
+        }
+        const controller = new AbortController();
+        loadVisitProgramThumbnail(prompt, controller.signal)
+            .then(url => { if (!controller.signal.aborted) setThumbnail(url); })
+            .catch(() => { /* The program link remains usable without a thumbnail. */ });
+        return () => controller.abort();
     }, [prompt]);
 
-    if (!prompt || wait) return null;
+    if (!prompt) return null;
     return createPortal(
-        <div className={nativeDialog ? undefined : 'fixed inset-0 z-[11000] flex items-center justify-center bg-black/45'}>
+        <div className={nativeDialog ? undefined : 'fixed inset-0 z-[11000] flex items-center justify-center bg-black/50'}>
             <dialog
                 ref={dialogRef}
                 open={nativeDialog ? undefined : true}
@@ -64,15 +79,25 @@ export default function VisitProgramPrompt({ visit, wait = false }) {
                 aria-labelledby={headingId}
                 aria-describedby={prompt.description ? descriptionId : undefined}
                 onClose={() => setPrompt(null)}
-                onKeyDown={event => { if (!nativeDialog && event.key === 'Escape') setPrompt(null); }}
-                className="m-auto w-[calc(100%_-_2rem)] max-h-[90vh] max-w-sm overflow-y-auto rounded-3xl bg-white p-6 text-gray-900 shadow-xl backdrop:bg-black/45"
+                onKeyDown={event => { if (event.key === 'Escape') event.preventDefault(); }}
+                className="m-auto max-h-[calc(100dvh_-_1.5rem)] w-[calc(100%_-_2rem)] max-w-[400px] flex-col overflow-hidden rounded-[28px] bg-white p-0 text-tossGrey900 shadow-xl backdrop:bg-black/50 open:flex"
             >
-                <h2 id={headingId} className="break-words text-xl font-bold">{prompt.title}</h2>
-                {prompt.description && <p id={descriptionId} className="mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed text-gray-600">{prompt.description}</p>}
-                <div className="mt-6 grid grid-cols-2 gap-2">
-                    <button type="button" onClick={() => nativeDialog ? dialogRef.current?.close() : setPrompt(null)} className="rounded-xl bg-gray-100 px-4 py-3 text-sm font-bold">닫기</button>
-                    <a href={prompt.url} referrerPolicy="no-referrer" className="rounded-xl bg-blue-600 px-4 py-3 text-center text-sm font-bold text-white">프로그램 보기</a>
+                <div className="min-h-0 overflow-y-auto overscroll-contain px-5 pb-4 pt-5 sm:px-6 sm:pt-6">
+                    <header>
+                        <div aria-hidden="true" className="mb-3 h-1.5 w-10 rounded-full bg-haifnRed" />
+                        <h2 ref={headingRef} id={headingId} tabIndex={-1} className="break-words text-2xl font-black leading-tight tracking-[-0.025em] outline-none">{prompt.title}</h2>
+                        {prompt.description && <p id={descriptionId} className="mt-2 whitespace-pre-wrap break-words text-sm font-medium leading-5 text-tossGrey600">{prompt.description}</p>}
+                    </header>
+                    {thumbnail && (
+                        <div className="mt-4">
+                            <img src={thumbnail} alt="" onError={() => setThumbnail(null)} className="mx-auto block h-auto max-h-[min(65dvh,34rem)] w-auto max-w-full object-contain" />
+                        </div>
+                    )}
                 </div>
+                <footer className="grid shrink-0 grid-cols-[1.7fr_1fr] gap-2 px-5 pb-5 sm:px-6 sm:pb-6">
+                    <a href={prompt.url} referrerPolicy="no-referrer" className="flex min-h-12 items-center justify-center rounded-2xl bg-haifnRed px-3 py-3 text-center text-sm font-bold text-white no-underline transition-colors hover:bg-haifnRedHover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-haifnRed">{prompt.destinationType === 'content' ? '콘텐츠 보기' : '프로그램 보기'}</a>
+                    <button type="button" onClick={() => nativeDialog ? dialogRef.current?.close() : setPrompt(null)} className="min-h-12 rounded-2xl bg-tossGrey100 px-3 py-3 text-sm font-bold text-tossGrey700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-haifnRed">닫기</button>
+                </footer>
             </dialog>
         </div>,
         document.body

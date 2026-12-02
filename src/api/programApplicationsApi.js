@@ -6,6 +6,23 @@ const missingRpc = error => error?.code === 'PGRST202' || error?.code === '42883
 // same locked transition as the RPC. Do not fall back to notice_responses:
 // direct writes cannot atomically enforce capacity and waitlist promotion.
 export const programApplicationsApi = {
+    async applyLinkedChallengeToExisting(noticeId, challengeId) {
+        const { data, error } = await supabase.rpc('apply_challenge_to_confirmed_program_participants', {
+            p_notice_id: noticeId,
+            p_expected_challenge_id: challengeId,
+        });
+        if (!error) return data;
+        if (!missingRpc(error)) throw error;
+
+        const { data: fallback, error: fallbackError } = await supabase
+            .from('program_challenge_backfill_requests')
+            .insert({ notice_id: noticeId, challenge_id: challengeId })
+            .select('result')
+            .single();
+        if (fallbackError) throw fallbackError;
+        return fallback.result;
+    },
+
     async respondMember(noticeId, userId, action, answers = {}, expectedRevision = null) {
         if (action !== 'CANCEL' && !Number.isInteger(expectedRevision)) {
             throw new Error('신청 질문을 다시 불러온 뒤 신청해 주세요.');

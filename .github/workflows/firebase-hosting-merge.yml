@@ -1,7 +1,6 @@
-name: Deploy to Firebase Hosting on merge
+name: Deploy to Firebase Hosting manually
 on:
-  push:
-    branches: [main]
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:

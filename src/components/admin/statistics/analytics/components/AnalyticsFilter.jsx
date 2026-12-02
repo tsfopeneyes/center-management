@@ -1,3 +1,4 @@
+import { CENTER_SPACE_SCOPES } from '../../../../../utils/centerSpaceScope.js';
 import React from 'react';
 import { Calendar, Users, Clock, MapPin, Star } from 'lucide-react';
 import { getKSTWeekOfMonth } from '../../../../../utils/dateUtils';
@@ -8,7 +9,7 @@ const AnalyticsFilter = ({ hookData }) => {
         periodType, setPeriodType, selectedLocationGroupId, setSelectedLocationGroupId, 
         viewMode, setViewMode, seucheoRegion, setSeucheoRegion, 
         isManagerModalOpen, setIsManagerModalOpen, 
-        programFilter, setProgramFilter, filteredLocations, locationGroups 
+        programFilter, setProgramFilter, filteredLocations
     } = hookData;
 
     return (
@@ -106,18 +107,6 @@ const AnalyticsFilter = ({ hookData }) => {
                             </select>
                         )}
 
-                        {viewMode === 'SPACE' && locationGroups && locationGroups.length > 0 && (
-                            <select
-                                value={selectedLocationGroupId}
-                                onChange={(e) => setSelectedLocationGroupId(e.target.value)}
-                                className="p-2 border border-blue-200 text-blue-700 rounded-lg text-xs md:text-sm font-bold outline-none focus:border-blue-500 bg-blue-50 h-[40px] transition-colors"
-                            >
-                                <option value="ALL">전체 그룹</option>
-                                {locationGroups.map(g => (
-                                    <option key={g.id} value={g.id}>{g.name}</option>
-                                ))}
-                            </select>
-                        )}
                     </div>
                 </div>
 
@@ -154,6 +143,26 @@ const AnalyticsFilter = ({ hookData }) => {
                     </button>
                 </div>
             </div>
+
+            {viewMode === 'SPACE' && (
+                <div className="mt-4 flex flex-wrap items-center gap-2.5 border-t border-gray-100 pt-3">
+                    <span id="analytics-center-scope" className="mr-1 text-xs font-bold text-gray-600">공간 범위</span>
+                    <div role="group" aria-labelledby="analytics-center-scope" className="flex flex-wrap gap-1 rounded-lg bg-gray-100 p-1">
+                        {CENTER_SPACE_SCOPES.map(({ code, label }) => (
+                            <button
+                                key={code}
+                                type="button"
+                                aria-pressed={selectedLocationGroupId === code}
+                                onClick={() => { setSelectedLocationGroupId(code); hookData.setSelectedRoomDetails(null); hookData.setShowGuestModal(false); }}
+                                className={'min-h-9 rounded-md px-3 text-xs font-bold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-600 ' + (selectedLocationGroupId === code ? 'bg-white text-blue-700 shadow-sm' : 'text-gray-600 hover:text-gray-900')}
+                            >{label}</button>
+                        ))}
+                    </div>
+                    {selectedLocationGroupId !== 'ALL' && !filteredLocations.length && (
+                        <p className="text-xs text-gray-600" role="status">이 센터로 분류된 공간이 없습니다.</p>
+                    )}
+                </div>
+            )}
 
             {/* Program Type Filter (Only visible in Program Mode) */}
             {viewMode === 'PROGRAM' && (

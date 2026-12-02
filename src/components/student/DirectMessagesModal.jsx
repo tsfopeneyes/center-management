@@ -1,11 +1,11 @@
+import { threadReadReceipt, startsMessageGroup } from '../../utils/dmReadReceipt';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowLeft, Bell, ChevronRight, Copy, Eye, ImagePlus, Loader2, MessageCircle, MoreHorizontal, Plus, Search, Send, SmilePlus, Users, X } from 'lucide-react';
+import { ArrowLeft, Bell, ChevronRight, Copy, Download, Eye, ImagePlus, Loader2, MessageCircle, MoreHorizontal, Plus, Search, Send, SmilePlus, Users, X } from 'lucide-react';
 import { supabase } from '../../supabaseClient';
 import { dmApi } from '../../api/dmApi';
 import { useDirectMessages } from '../../hooks/useDirectMessages';
 import { isAdminOrStaff } from '../../utils/userUtils';
-import { userApi } from '../../api/userApi';
 import UserAvatar from '../common/UserAvatar';
 import { promptAndEnableNotification } from '../../firebase';
 import NoticeReactions from './NoticeReactions';
@@ -15,7 +15,7 @@ import { compressImage } from '../../utils/imageUtils';
 import HaifnManagementInbox from './HaifnManagementInbox';
 import { useBodyScrollLock } from '../../hooks/useModalClose';
 
-const isLegacyStaff = user => isAdminOrStaff(user)
+const isLegacyStaff = user => user?.dm_is_staff || isAdminOrStaff(user)
     || ['admin', 'master', 'staff', 'rok'].includes(String(user?.role || '').toLowerCase())
     || user?.is_master;
 
@@ -35,8 +35,7 @@ const dateKey = value => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seou
 const formatDate = value => new Intl.DateTimeFormat('ko-KR', {
     timeZone: 'Asia/Seoul', month: 'long', day: 'numeric', weekday: 'long',
 }).format(new Date(value));
-const sameMinute = (left, right) => left && right
-    && Math.floor(new Date(left).getTime() / 60000) === Math.floor(new Date(right).getTime() / 60000);
+const formatGroupTime = value => !value ? '' : `${formatDate(value)} ${new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hour: 'numeric', minute: '2-digit' }).format(new Date(value))}`;
 
 const conversationTitle = (conversation, currentUserId) => {
     if (conversation.kind === 'GROUP' && conversation.title) return conversation.title;
@@ -80,6 +79,7 @@ const DirectMessagesModal = ({ currentUser, onClose, onUnreadChange, initialConv
     const [selectedId, setSelectedId] = useState(null);
     const [messages, setMessages] = useState([]);
     const [participants, setParticipants] = useState([]);
+    const [timeMessageId, setTimeMessageId] = useState(null);
     const [composer, setComposer] = useState('');
     const [sending, setSending] = useState(false);
     const [settingsOpen, setSettingsOpen] = useState(false);
@@ -93,6 +93,7 @@ const DirectMessagesModal = ({ currentUser, onClose, onUnreadChange, initialConv
     const [candidates, setCandidates] = useState([]);
     const [selectedPeople, setSelectedPeople] = useState([]);
     const [draftRecipients, setDraftRecipients] = useState([]);
+    const [recipientError, setRecipientError] = useState(false);
     const [search, setSearch] = useState('');
     const [busy, setBusy] = useState(false);
     const [typingUsers, setTypingUsers] = useState([]);
@@ -101,6 +102,7 @@ const DirectMessagesModal = ({ currentUser, onClose, onUnreadChange, initialConv
     const [pushPreferencesLoading, setPushPreferencesLoading] = useState(true);
     const [pushPreferencesSaving, setPushPreferencesSaving] = useState(false);
     const [imagePreview, setImagePreview] = useState(null);
+    const [savingImage, setSavingImage] = useState(false);
     const [copyNotice, setCopyNotice] = useState(false);
     const [inboxTab, setInboxTab] = useState('PERSONAL');
     const messageListRef = useRef(null);
@@ -119,6 +121,8 @@ const DirectMessagesModal = ({ currentUser, onClose, onUnreadChange, initialConv
         draft: true,
     } : null;
     const activeConversation = selected || draftConversation;
+    const readReceipt = threadReadReceipt(messages, participants, currentUser.id, activeConversation?.kind);
+    useEffect(() => { setTimeMessageId(null); }, [selectedId]);
     useLayoutEffect(() => {
         const list = messageListRef.current;
         if (list) list.scrollTop = list.scrollHeight;
@@ -227,7 +231,7 @@ const DirectMessagesModal = ({ currentUser, onClose, onUnreadChange, initialConv
         ]);
         setMessages(nextMessages);
         setParticipants(nextParticipants);
-        await dmApi.markRead(conversationId);
+        if (document.visibilityState === 'visible') await dmApi.markRead(conversationId);
         refresh();
     }, [refresh]);
 
@@ -235,21 +239,33 @@ const DirectMessagesModal = ({ currentUser, onClose, onUnreadChange, initialConv
         if (!selectedId) return undefined;
         const activeConversationKey = 'sci_active_dm_conversation';
         const syncForegroundConversation = () => {
-            if (document.visibilityState === 'visible') sessionStorage.setItem(activeConversationKey, selectedId);
+            if (document.visibilityState === 'visible') {
+                sessionStorage.setItem(activeConversationKey, selectedId);
+                loadThread(selectedId).catch(error => console.error('DM을 불러오지 못했습니다.', error));
+            }
             else if (sessionStorage.getItem(activeConversationKey) === selectedId) sessionStorage.removeItem(activeConversationKey);
         };
         syncForegroundConversation();
         document.addEventListener('visibilitychange', syncForegroundConversation);
+        let active = true;
+        const refreshReadReceipts = async () => {
+            if (document.visibilityState !== 'visible') return;
+            try {
+                const rows = await dmApi.fetchParticipants(selectedId);
+                if (active) setParticipants(rows);
+            } catch (error) { console.error('DM 읽음 상태를 불러오지 못했습니다.', error); }
+        };
+        const receiptTimer = window.setInterval(refreshReadReceipts, 5000);
         const refreshTyping = async () => {
             try {
                 const rows = await dmApi.fetchTyping(selectedId, currentUser.id);
                 setTypingUsers(rows.map(row => ({ userId: row.user_id, name: row.user?.name || '참여자', seenAt: new Date(row.updated_at).getTime() })));
             } catch (error) { console.error('입력 상태를 불러오지 못했습니다.', error); }
         };
-        loadThread(selectedId).catch(error => console.error('DM을 불러오지 못했습니다.', error));
         refreshTyping();
         const channel = supabase.channel(`dm-thread:${selectedId}`);
         channel
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'dm_participant_memberships', filter: `conversation_id=eq.${selectedId}` }, refreshReadReceipts)
             .on('postgres_changes', { event: '*', schema: 'public', table: 'dm_messages', filter: `conversation_id=eq.${selectedId}` }, () => loadThread(selectedId))
             .on('postgres_changes', { event: '*', schema: 'public', table: 'dm_message_reactions' }, () => loadThread(selectedId))
             .on('postgres_changes', { event: '*', schema: 'public', table: 'dm_typing_states', filter: `conversation_id=eq.${selectedId}` }, refreshTyping)
@@ -259,6 +275,8 @@ const DirectMessagesModal = ({ currentUser, onClose, onUnreadChange, initialConv
             refreshTyping();
         }, 2000);
         return () => {
+            active = false;
+            window.clearInterval(receiptTimer);
             document.removeEventListener('visibilitychange', syncForegroundConversation);
             if (sessionStorage.getItem(activeConversationKey) === selectedId) sessionStorage.removeItem(activeConversationKey);
             window.clearInterval(cleanup);
@@ -298,7 +316,10 @@ const DirectMessagesModal = ({ currentUser, onClose, onUnreadChange, initialConv
             dmApi.clearTyping(conversationId, currentUser.id).catch(() => {});
             await refresh();
             await loadThread(conversationId);
-        } catch (error) { window.alert(error.message || '메시지를 보내지 못했습니다.'); }
+        } catch (error) {
+            if (!selectedId && error?.message === 'inactive_participant') setRecipientError(true);
+            else window.alert(error.message || '메시지를 보내지 못했습니다.');
+        }
         finally { setSending(false); }
     };
 
@@ -334,16 +355,37 @@ const DirectMessagesModal = ({ currentUser, onClose, onUnreadChange, initialConv
             await loadThread(conversationId);
         } catch (error) {
             if (mediaPath) dmApi.removeUnattachedImage(mediaPath).catch(() => {});
-            window.alert(error.message || '사진을 보내지 못했습니다.');
+            if (!selectedId && error?.message === 'inactive_participant') setRecipientError(true);
+            else window.alert(error.message || '사진을 보내지 못했습니다.');
         } finally { setSending(false); }
     };
 
-    const openPeople = async mode => {
+    const saveImage = async message => {
+        if (savingImage || !message.media_path) return;
+        setSavingImage(true);
+        try {
+            const image = await dmApi.downloadImage(message.media_path);
+            const url = URL.createObjectURL(image);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = `DM-${message.media_path.split('/').pop()}`;
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            window.setTimeout(() => URL.revokeObjectURL(url), 30000);
+        } catch {
+            window.alert('사진을 저장하지 못했어요. 잠시 후 다시 시도해 주세요.');
+        } finally {
+            setSavingImage(false);
+        }
+    };
+
+    const openPeople = async (mode, preselected = []) => {
         setBusy(true);
         try {
-            const rows = currentIsStaff ? await dmApi.fetchCandidates() : await userApi.fetchStaff();
+            const rows = await dmApi.fetchCandidates();
             setCandidates(rows.filter(person => person.id !== currentUser.id));
-            setSelectedPeople([]);
+            setSelectedPeople(preselected.filter(person => rows.some(row => row.id === person.id)));
             setPeopleMode(mode);
             setSearch('');
             setSettingsOpen(false);
@@ -362,12 +404,13 @@ const DirectMessagesModal = ({ currentUser, onClose, onUnreadChange, initialConv
     const confirmPeopleSelection = async () => {
         if (!selectedPeople.length || busy) return;
         if (peopleMode === 'NEW') {
+            if (!draftRecipients.length) setComposer('');
             setDraftRecipients(selectedPeople);
+            setRecipientError(false);
             setParticipants([]);
             setMessages([]);
             setSelectedId(null);
             setPeopleMode(null);
-            setComposer('');
             return;
         }
         setBusy(true);
@@ -538,16 +581,14 @@ const DirectMessagesModal = ({ currentUser, onClose, onUnreadChange, initialConv
             <div ref={messageListRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                 {messages.map((message, index) => {
                     const previous = messages[index - 1];
-                    const next = messages[index + 1];
-                    const showDate = !previous || dateKey(previous.created_at) !== dateKey(message.created_at);
-                    const dateSeparator = showDate && <div className="my-3 flex items-center justify-center" key={`date-${message.id}`}><span className="rounded-full bg-[#EDE5DC] px-3 py-1 text-[11px] font-bold text-[#8B7B70]">{formatDate(message.created_at)}</span></div>;
+                    const showDate = startsMessageGroup(previous, message);
+                    const dateSeparator = showDate && <div className="my-3 flex items-center justify-center" key={`date-${message.id}`}><span className="px-3 py-1 text-center text-[11px] text-[#71665C]">{formatGroupTime(message.created_at)}</span></div>;
                     const isChatMessage = ['TEXT', 'IMAGE'].includes(message.message_type) && !message.revoked_at;
                     if (!isChatMessage) return <React.Fragment key={message.id}>{dateSeparator}<div className="my-5 flex items-center gap-3"><span className="h-px flex-1 bg-[#DED5CC]" /><p className="max-w-[72%] text-center text-[11px] font-semibold leading-4 text-[#9A8C7D]">{message.revoked_at ? '메시지가 삭제되었습니다.' : message.content}</p><span className="h-px flex-1 bg-[#DED5CC]" /></div></React.Fragment>;
                     const mine = message.sender_id === currentUser.id;
-                    const previousIsSameRun = previous && ['TEXT', 'IMAGE'].includes(previous.message_type) && !previous.revoked_at
+                    const readLabel = readReceipt?.messageId === message.id ? readReceipt.label : null;
+                    const previousIsSameRun = !showDate && previous && ['TEXT', 'IMAGE'].includes(previous.message_type) && !previous.revoked_at
                         && previous.sender_id === message.sender_id && dateKey(previous.created_at) === dateKey(message.created_at);
-                    const nextIsSameMinute = next && ['TEXT', 'IMAGE'].includes(next.message_type) && !next.revoked_at
-                        && next.sender_id === message.sender_id && sameMinute(message.created_at, next.created_at);
                     const showName = activeConversation?.kind === 'GROUP' && !mine && !previousIsSameRun;
                     const reactions = (message.reactions || []).map(reaction => ({ ...reaction, users: reaction.user }));
                     return <React.Fragment key={message.id}>{dateSeparator}<div className={`flex w-full ${previousIsSameRun ? 'mt-1' : 'mt-2.5'} ${mine ? 'justify-end' : 'justify-start'}`}>
@@ -555,13 +596,18 @@ const DirectMessagesModal = ({ currentUser, onClose, onUnreadChange, initialConv
                         <div className={`flex max-w-[82%] flex-col ${mine ? 'items-end' : 'items-start'}`}>
                             {showName && <div className="mb-1 ml-0.5 text-[10.5px] font-bold text-[#7E7065]">{message.sender?.name}</div>}
                             <div className={`flex max-w-full items-end gap-1.5 ${mine ? '' : 'flex-row-reverse'}`}>
-                                {!nextIsSameMinute && <span className="mb-0.5 shrink-0 whitespace-nowrap text-[9.5px] text-[#A99C91]">{formatTime(message.created_at)}</span>}
-                                <button type="button" aria-label="메시지 동작 열기"
+                                <button type="button" aria-label={message.media_url ? '사진 크게 보기' : '메시지 시간 보기'}
+                                    aria-expanded={message.media_url ? undefined : timeMessageId === message.id}
                                     onPointerDown={() => beginMessagePress(message)} onPointerUp={endMessagePress} onPointerCancel={endMessagePress} onPointerLeave={endMessagePress}
                                     onContextMenu={event => { event.preventDefault(); setActionMessage(message); }}
                                     className={`max-w-full select-none overflow-hidden whitespace-pre-wrap break-words text-left text-sm leading-5 shadow-sm [touch-action:pan-y] ${message.message_type === 'IMAGE' ? `rounded-2xl ${mine ? 'rounded-br-md bg-[#D93625]' : 'rounded-bl-md border border-[#EEE6DE] bg-white'} p-1` : `rounded-2xl px-3.5 py-2.5 ${mine ? 'rounded-br-md bg-[#D93625] text-white' : 'rounded-bl-md border border-[#EEE6DE] bg-white text-[#40352E]'}`}`}
-                                    style={{ WebkitTouchCallout: 'none' }} onClick={() => message.media_url && setImagePreview(message.media_url)}>{message.message_type === 'IMAGE' ? (message.media_url ? <img src={message.media_url} alt="대화에서 보낸 사진" className="max-h-72 w-auto max-w-full rounded-[12px] object-cover" /> : <span className="block px-3 py-5 text-xs text-[#8B7B70]">사진을 불러올 수 없어요.</span>) : message.content}</button>
+                                    style={{ WebkitTouchCallout: 'none' }} onClick={() => {
+                                        if (message.media_url) setImagePreview(message);
+                                        else setTimeMessageId(current => current === message.id ? null : message.id);
+                                    }}>{message.message_type === 'IMAGE' ? (message.media_url ? <img src={message.media_url} alt="대화에서 보낸 사진" className="max-h-72 w-auto max-w-full rounded-[12px] object-cover" /> : <span className="block px-3 py-5 text-xs text-[#8B7B70]">사진을 불러올 수 없어요.</span>) : message.content}</button>
                             </div>
+                            {timeMessageId === message.id && <span className="mt-1 px-1 text-[10px] text-[#71665C]">{formatGroupTime(message.created_at)}</span>}
+                            {readLabel && <span className="mt-1 px-1 text-[9px] leading-3 text-[#71665C]">{readLabel}</span>}
                             {reactions.length > 0 && <div className={mine ? 'origin-right' : 'origin-left'}><NoticeReactions reactions={reactions} currentUserId={currentUser.id} onToggleReaction={emoji => react(message.id, emoji)} hideAddButton /></div>}
                         </div>
                     </div></React.Fragment>;
@@ -569,11 +615,43 @@ const DirectMessagesModal = ({ currentUser, onClose, onUnreadChange, initialConv
                 {typingUsers.length > 0 && <div className="mb-1 mt-2 flex items-end gap-2"><div className="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#DED5CC] bg-white text-[11px] font-bold text-[#71665C]">{typingUsers[0].name?.[0] || '·'}</div><div><p className="mb-1 ml-1 text-[10px] font-bold text-[#8B7B70]">{typingUsers.length === 1 ? typingUsers[0].name : `${typingUsers[0].name} 외 ${typingUsers.length - 1}명`}</p><div className="flex items-center gap-1 rounded-2xl rounded-bl-md border border-[#E7DED5] bg-white px-3.5 py-2.5 shadow-sm"><span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#B4A79D] [animation-delay:-0.32s]" /><span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#B4A79D] [animation-delay:-0.16s]" /><span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#B4A79D]" /></div></div></div>}
 
             </div>
-            <form onSubmit={submitMessage} className="flex shrink-0 gap-2 border-t border-[#E7D8C4] bg-[#FFFDF9] p-3 pb-[max(12px,env(safe-area-inset-bottom))]"><input ref={imageInputRef} type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={sendImage} className="hidden" /><button type="button" disabled={sending} onClick={() => imageInputRef.current?.click()} className="rounded-2xl bg-[#F2ECE5] p-3 text-[#71665C] disabled:opacity-40" aria-label="사진 보내기"><ImagePlus size={20} /></button><input value={composer} maxLength={2000} onChange={event => { setComposer(event.target.value); if (event.target.value) signalTyping(); }} placeholder="메시지를 입력하세요" className="min-w-0 flex-1 rounded-2xl bg-[#F2ECE5] px-4 py-3 text-base md:text-sm outline-none focus:ring-2 focus:ring-[#CF3A27]/20" /><button disabled={sending || !composer.trim()} className="rounded-2xl bg-[#CF3A27] p-3 text-white disabled:bg-[#D7CCC3]" aria-label="메시지 보내기">{sending ? <Loader2 className="animate-spin" size={20} /> : <Send size={20} />}</button></form>
+            {activeConversation.draft && recipientError && <div role="alert" className="shrink-0 border-t border-[#E7D8C4] bg-[#FFF0ED] px-4 py-3 text-sm text-[#7B352B]">
+                <p>{draftRecipients.length === 1
+                    ? '받는 사람의 계정이 DM을 받을 수 있는 상태가 아니에요.'
+                    : '선택한 사람 중 DM을 받을 수 없는 계정이 있어요.'}</p>
+                {draftRecipients.length === 1 && draftRecipients[0].user_group === '게스트' && <p className="mt-1">
+                    방문 등록만 했다면, 받는 사람이 같은 게스트 프로필로 웹앱에 로그인한 뒤 다시 보내 주세요.
+                </p>}
+                <button type="button" disabled={busy || sending} onClick={() => openPeople('NEW', draftRecipients)}
+                    className="mt-1 font-bold underline underline-offset-2 disabled:opacity-50">받는 사람 다시 선택</button>
+            </div>}
+            <form onSubmit={submitMessage} className="flex shrink-0 items-end gap-2 border-t border-[#E7D8C4] bg-[#FFFDF9] p-3 pb-[max(12px,env(safe-area-inset-bottom))]">
+                <input ref={imageInputRef} type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={sendImage} className="hidden" />
+                <button type="button" disabled={sending} onClick={() => imageInputRef.current?.click()} className="rounded-2xl bg-[#F2ECE5] p-3 text-[#71665C] disabled:opacity-40" aria-label="사진 보내기">
+                    <ImagePlus size={20} />
+                </button>
+                <textarea value={composer} rows={2} maxLength={2000} enterKeyHint="enter"
+                    onChange={event => { setComposer(event.target.value); if (event.target.value) signalTyping(); }}
+                    placeholder="메시지를 입력하세요" aria-label="메시지"
+                    className="min-h-11 max-h-32 min-w-0 flex-1 resize-none overflow-y-auto rounded-2xl bg-[#F2ECE5] px-4 py-3 text-base leading-5 outline-none [field-sizing:content] focus:ring-2 focus:ring-[#CF3A27]/20 md:text-sm" />
+                <button type="submit" disabled={sending || !composer.trim()} className="rounded-2xl bg-[#CF3A27] p-3 text-white disabled:bg-[#D7CCC3]" aria-label="메시지 보내기">
+                    {sending ? <Loader2 className="animate-spin" size={20} /> : <Send size={20} />}
+                </button>
+            </form>
 
-            {imagePreview && <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/90 p-4" onClick={() => setImagePreview(null)}><button type="button" onClick={() => setImagePreview(null)} className="absolute right-4 top-4 rounded-full bg-white/15 p-2 text-white" aria-label="사진 닫기"><X /></button><img src={imagePreview} alt="대화 사진 크게 보기" className="max-h-full max-w-full object-contain" onClick={event => event.stopPropagation()} /></div>}
+            {imagePreview && <div role="dialog" aria-label="대화 사진" className="absolute inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-black/90 px-4 pb-4 pt-16" onClick={() => setImagePreview(null)}>
+                <button type="button" onClick={() => setImagePreview(null)} className="absolute right-4 top-4 z-10 rounded-full bg-black/50 p-2 text-white" aria-label="사진 닫기"><X /></button>
+                <img src={imagePreview.media_url} alt="대화 사진 크게 보기" className="min-h-0 max-h-[85%] max-w-full object-contain" onClick={event => event.stopPropagation()} />
+                <span className="shrink-0 text-xs text-white/80">{formatGroupTime(imagePreview.created_at)}</span>
+                {imagePreview.media_path && <button type="button" disabled={savingImage}
+                    onClick={event => { event.stopPropagation(); void saveImage(imagePreview); }}
+                    className="flex shrink-0 items-center gap-2 rounded-full bg-white px-4 py-2.5 text-sm font-bold text-[#332821] disabled:opacity-60">
+                    {savingImage ? <Loader2 size={17} className="animate-spin" /> : <Download size={17} />}
+                    {savingImage ? '저장 중…' : '사진 저장'}
+                </button>}
+            </div>}
 
-            {actionMessage && <div className="absolute inset-0 z-40 flex items-end bg-black/30" onClick={() => setActionMessage(null)}><div className="w-full rounded-t-[26px] bg-white px-5 pb-[max(22px,env(safe-area-inset-bottom))] pt-3 shadow-2xl" onClick={event => event.stopPropagation()}><div className="mx-auto mb-4 h-1 w-10 rounded-full bg-[#D8CEC5]" /><div className="flex items-center justify-center gap-2">{['👍', '❤️', '😂', '😮', '😢', '🙏'].map(emoji => <button type="button" key={emoji} onClick={() => { setActionMessage(null); react(actionMessage.id, emoji); }} className="flex h-11 w-11 items-center justify-center rounded-full bg-[#F7F3EF] text-xl active:scale-90">{emoji}</button>)}<button type="button" onClick={() => openFullReactionPicker(actionMessage)} className="flex h-11 w-11 items-center justify-center rounded-full bg-[#F7F3EF] text-[#71665C]" aria-label="다른 이모지"><SmilePlus size={20} /></button></div>{actionMessage.message_type === 'TEXT' && <button type="button" onClick={() => copyMessage(actionMessage)} className="mt-4 flex w-full items-center justify-center gap-2 rounded-2xl bg-[#F4F0EC] py-3 text-sm font-extrabold text-[#5F544B]"><Copy size={17} /> 메시지 복사</button>}{actionMessage.sender_id === currentUser.id && (Date.now() - new Date(actionMessage.created_at).getTime() <= 600000 ? <button type="button" onClick={() => revoke(actionMessage)} className="mt-2 w-full rounded-2xl bg-[#FFF0ED] py-3 text-sm font-extrabold text-[#CF3A27]">전송 취소</button> : <div className="mt-2 rounded-2xl bg-[#F4F0EC] py-3 text-center text-xs font-bold text-[#9A8C7D]">전송 취소 가능 시간이 지났어요.</div>)}</div></div>}
+            {actionMessage && <div className="absolute inset-0 z-40 flex items-end bg-black/30" onClick={() => setActionMessage(null)}><div className="w-full rounded-t-[26px] bg-white px-5 pb-[max(22px,env(safe-area-inset-bottom))] pt-3 shadow-2xl" onClick={event => event.stopPropagation()}><div className="mx-auto mb-4 h-1 w-10 rounded-full bg-[#D8CEC5]" /><p className="mb-4 text-center text-xs text-[#71665C]">{formatGroupTime(actionMessage.created_at)}</p><div className="flex items-center justify-center gap-2">{['👍', '❤️', '😂', '😮', '😢', '🙏'].map(emoji => <button type="button" key={emoji} onClick={() => { setActionMessage(null); react(actionMessage.id, emoji); }} className="flex h-11 w-11 items-center justify-center rounded-full bg-[#F7F3EF] text-xl active:scale-90">{emoji}</button>)}<button type="button" onClick={() => openFullReactionPicker(actionMessage)} className="flex h-11 w-11 items-center justify-center rounded-full bg-[#F7F3EF] text-[#71665C]" aria-label="다른 이모지"><SmilePlus size={20} /></button></div>{actionMessage.message_type === 'TEXT' && <button type="button" onClick={() => copyMessage(actionMessage)} className="mt-4 flex w-full items-center justify-center gap-2 rounded-2xl bg-[#F4F0EC] py-3 text-sm font-extrabold text-[#5F544B]"><Copy size={17} /> 메시지 복사</button>}{actionMessage.sender_id === currentUser.id && (Date.now() - new Date(actionMessage.created_at).getTime() <= 600000 ? <button type="button" onClick={() => revoke(actionMessage)} className="mt-2 w-full rounded-2xl bg-[#FFF0ED] py-3 text-sm font-extrabold text-[#CF3A27]">전송 취소</button> : <div className="mt-2 rounded-2xl bg-[#F4F0EC] py-3 text-center text-xs font-bold text-[#9A8C7D]">전송 취소 가능 시간이 지났어요.</div>)}</div></div>}
             {pickerMessageId && <div className="hidden"><NoticeReactions reactions={[]} currentUserId={currentUser.id} onToggleReaction={emoji => react(pickerMessageId, emoji)} hideAddButton pickerOpenToken={pickerOpenToken} /></div>}
             {copyNotice && <div className="pointer-events-none absolute bottom-24 left-1/2 z-50 -translate-x-1/2 whitespace-nowrap rounded-full bg-[#332821] px-4 py-2 text-xs font-bold text-white shadow-lg">메시지를 복사했어요.</div>}
 

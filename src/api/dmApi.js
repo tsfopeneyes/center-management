@@ -84,16 +84,16 @@ export const dmApi = {
 
     async fetchParticipants(conversationId) {
         const { data, error } = await supabase.from('dm_participant_memberships')
-            .select('id,user_id,joined_at,joined_as_staff,user:users!dm_participant_memberships_user_id_fkey(id,name,school,profile_image_url,gender,birth)')
+            .select('id,user_id,joined_at,last_read_at,joined_as_staff,user:users!dm_participant_memberships_user_id_fkey(id,name,school,profile_image_url,gender,birth)')
             .eq('conversation_id', conversationId).is('left_at', null).order('joined_at');
         if (error) throw error;
         return data || [];
     },
 
     async fetchCandidates() {
-        const { data, error } = await supabase.from('users')
-            .select('id,name,school,profile_image_url,user_group,status,role,is_master')
-            .neq('status', 'withdrawn').order('name').limit(1000);
+        const { data, error } = await supabase.from('dm_recipient_directory')
+            .select('id,name,school,profile_image_url,dm_is_staff')
+            .order('name').order('id');
         if (error) throw error;
         return data || [];
     },
@@ -112,6 +112,11 @@ export const dmApi = {
         });
         if (error) throw error;
         return path;
+    },
+    async downloadImage(path) {
+        const { data, error } = await supabase.storage.from('dm-media').download(path);
+        if (error) throw error;
+        return data;
     },
     async removeUnattachedImage(path) {
         const { error } = await supabase.storage.from('dm-media').remove([path]);

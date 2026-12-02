@@ -8,16 +8,19 @@ import ProgramVisibilitySettings from '../../../../../features/programs/settings
 import ProgramParticipationSettings from '../../../../../features/programs/settings/ProgramParticipationSettings';
 import GuestIdentitySettings from '../../../../../features/programs/settings/GuestIdentitySettings';
 import ApplicationQuestionSettings from '../../../../../features/programs/settings/ApplicationQuestionSettings';
+import LinkedChallengeSettings from '../../../../../features/programs/settings/LinkedChallengeSettings';
+import { resolveProgramApplicationScope } from '../../../../../utils/dailyProgramSessions';
 import ProgramScheduleSettings from '../../../../../features/programs/settings/ProgramScheduleSettings';
 import LocationRecruitmentSettings from '../../../../../features/programs/settings/LocationRecruitmentSettings';
 import HostSettings from '../../../../../features/programs/settings/HostSettings';
 import RewardFeedbackSettings from '../../../../../features/programs/settings/RewardFeedbackSettings';
+import { isFreeParticipationChallenge } from '../../../../../utils/challengeParticipation';
 import ChallengeSettings from '../../../../../features/programs/settings/ChallengeSettings';
 import CommunitySettings from '../../../../../features/programs/settings/CommunitySettings';
 import ApplicantExperienceSettings from '../../../../../features/programs/settings/ApplicantExperienceSettings';
 import { ProgramSettingsGroup } from '../../../../../features/programs/settings/ProgramSettingsLayout';
 
-const ProgramInfoSection = ({ formData, updateField, flat = false, publishingSettings }) => {
+const ProgramInfoSection = ({ formData, updateField, flat = false, publishingSettings, noticeId, savedChallengeId }) => {
     const recruitmentNow = useCurrentTime();
     const isScheduledRegistration = formData.is_recruiting && new Date(fromKstInput(formData.recruitment_start_at)).getTime() > recruitmentNow;
     const hasRewardOptions = Number(formData.haifn_reward) > 0 || formData.enable_feedback === true;
@@ -45,6 +48,10 @@ const ProgramInfoSection = ({ formData, updateField, flat = false, publishingSet
                     <ProgramSettingsGroup id="program-application" title="신청 양식" description="회원과 비회원에게 받을 정보를 정합니다.">
                         <GuestIdentitySettings formData={formData} updateField={updateField} />
                         <ApplicationQuestionSettings formData={formData} updateField={updateField} />
+                        {resolveProgramApplicationScope(formData) === 'PROGRAM' && (
+                            <LinkedChallengeSettings formData={formData} updateField={updateField}
+                                noticeId={noticeId} savedChallengeId={savedChallengeId} />
+                        )}
                     </ProgramSettingsGroup>
                 )}
                 <ProgramSettingsGroup id="program-community" title="커뮤니티" description="프로그램 참여자가 함께 이야기를 나눌 공간을 설정합니다."
@@ -52,7 +59,7 @@ const ProgramInfoSection = ({ formData, updateField, flat = false, publishingSet
                     <CommunitySettings formData={formData} updateField={updateField} />
                 </ProgramSettingsGroup>
                 {formData.is_challenge && (
-                    <ProgramSettingsGroup id="program-challenge" title="챌린지 미션" description="참여에 필요한 미션과 성공 기준을 설정합니다.">
+                    <ProgramSettingsGroup id="program-challenge" title="챌린지 미션" description={isFreeParticipationChallenge(formData) ? '참여할 미션을 설정합니다.' : '참여에 필요한 미션과 성공 기준을 설정합니다.'}>
                         <ChallengeSettings formData={formData} updateField={updateField} />
                     </ProgramSettingsGroup>
                 )}
@@ -88,6 +95,8 @@ ProgramInfoSection.propTypes = {
     updateField: PropTypes.func.isRequired,
     flat: PropTypes.bool,
     publishingSettings: PropTypes.node.isRequired,
+    noticeId: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),
+    savedChallengeId: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),
 };
 
 export default React.memo(ProgramInfoSection);

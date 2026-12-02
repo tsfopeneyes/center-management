@@ -1,14 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { CATEGORIES, TAB_NAMES, RESPONSE_STATUS, BADGE_DEFINITIONS } from '../constants/appConstants';
-import { QRCodeSVG } from 'qrcode.react';
 import { supabase } from '../supabaseClient';
 import { AlertCircle, MapPin, Clock, Info, LogOut, CheckCircle, XCircle, HelpCircle, MessageSquare, Send, X, ArrowLeft, Image as ImageIcon, Grid, Settings, User, Plus, Heart, ZoomIn, RotateCw, Home, FileText, MessageCircle, BookOpen, MoreHorizontal, Bookmark, Share2, ShieldCheck, Calendar, Edit2, Trash2, Save, Trash, ChevronRight, Pin, Award, Share, Bell, QrCode } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import Microlink from '@microlink/react';
 import { motion, AnimatePresence } from 'framer-motion';
-import SunEditor from 'suneditor-react';
-import 'suneditor/dist/css/suneditor.min.css';
-import Cropper from 'react-easy-crop';
 import confetti from 'canvas-confetti';
 import { getAccountAuthClient, isAccountAuthEnabled } from '../auth/accountAuthRuntime';
 import { isAdminOrStaff } from '../utils/userUtils';
@@ -35,7 +30,7 @@ import { hashPassword } from '../utils/hashUtils';
 
 import { useMessaging } from '../hooks/useMessaging';
 import { useNotices } from '../hooks/useNotices';
-import { getRecruitment } from '../utils/programRecruitment';
+import { getRecruitment, isProgramClosed } from '../utils/programRecruitment';
 import { usesDailySessionRsvp } from '../utils/dailyProgramSessions';
 import { sortStudentPrograms } from '../utils/studentProgramSort';
 import { useProfile } from '../hooks/useProfile';
@@ -53,6 +48,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { logoutFromDevice } from '../auth/logoutFromDevice';
 import { useDataReload } from './useDataReload';
 import { subscribeDataRefresh } from '../utils/dataRefresh';
+import { resolveStudentDashboardLayout, STUDENT_DASHBOARD_CONFIG_TITLE } from '../utils/studentDashboardLayout';
 
 export const useStudentDashboard = () => {
     const navigate = useNavigate();
@@ -61,13 +57,15 @@ export const useStudentDashboard = () => {
     const isPreviewMode = !auth.profile?.id
         && new URLSearchParams(window.location.search).get('preview') === '1';
     const [activeTab, setActiveTab] = useState(TAB_NAMES.HOME);
-    const [loading, setLoading] = useState(true);
+    const [loading, setLoading] = useState(!['authenticated', 'refreshing'].includes(auth.status));
 
     // Real-time Status State (Hook)
     const { locationGroups, locations, allUsers, activeUserCountByGroup, fetchRealtimeStatusData } = useRealtimePresence();
 
     // Hooks
-    const { user, setUser, totalHours, visitCount, programCount, fetchStats, updateProfile, withdrawMembership, loading: profileLoadingState } = useProfile(null);
+    const { user, setUser, totalHours, visitCount, programCount, fetchStats, updateProfile, withdrawMembership, loading: profileLoadingState } = useProfile(['authenticated', 'refreshing'].includes(auth.status) ? auth.profile : null);
+    const latestUserRef = useRef(user);
+    latestUserRef.current = user;
     
     // Master Preview / Impersonation State
     const [impersonatedUser, setImpersonatedUser] = useState(null);
@@ -106,14 +104,7 @@ export const useStudentDashboard = () => {
     const [specialStats, setSpecialStats] = useState({ isBirthdayVisited: false, uniqueLocationsCount: 0, maxConsecutiveDays: 0, earnedChallengeIds: [] });
     const [selectedBadge, setSelectedBadge] = useState(null);
     const { adminSchedules, calendarCategories, fetchSchedules } = useDashboardCalendar();
-    const DEFAULT_STUDENT_DASHBOARD_ITEMS = [
-        { id: 'operating_status', label: '센터 오픈 현황', isVisible: true, count: 0 },
-        { id: 'live_chat', label: '실시간 라이브 채팅', isVisible: true, count: 0 },
-        { id: 'notices', label: '공지사항', isVisible: true, count: 5 },
-        { id: 'programs', label: '프로그램 신청', isVisible: true, count: 10 }
-    ];
-
-    const [dashboardConfig, setDashboardConfig] = useState(DEFAULT_STUDENT_DASHBOARD_ITEMS);
+    const [dashboardConfig, setDashboardConfig] = useState(resolveStudentDashboardLayout);
     const [tabConfig, setTabConfig] = useState([
         { id: 'home', label: '홈', isVisible: true },
         { id: 'badges', label: '뱃지', isVisible: true },
@@ -186,7 +177,7 @@ export const useStudentDashboard = () => {
             fetchSchedules();
             return;
         }
-        if (auth.status === 'initializing') return;
+        if (['initializing', 'restoring'].includes(auth.status)) return;
         if (auth.status === 'anonymous') {
             const params = new URLSearchParams(window.location.search);
             const noticeId = params.get('noticeId');
@@ -209,9 +200,17 @@ export const useStudentDashboard = () => {
 
 
 
-        // Refresh User Data (to ensure profile image, is_leader, etc. are up-to-date)
+        // Show the verified profile immediately; refresh all existing fields
+        // and account roles in the background without blocking the home screen.
+        setLoading(false);
+
+        let active = true;
+        // Keep the existing profile and staff-role refresh, including cache sync.
         userApi.fetchUser(parsedUser.id).then(latestUser => {
-            if (latestUser) {
+            const current = latestUserRef.current;
+            // Ignore responses after account changes, unmount, or a newer local edit.
+            if (!active || (current && current !== user && current !== parsedUser)) return;
+            if (latestUser?.id === parsedUser.id) {
                 const mergedUser = { ...parsedUser, ...latestUser };
                 setUser(mergedUser);
                 localStorage.setItem('user', JSON.stringify(mergedUser));
@@ -230,9 +229,11 @@ export const useStudentDashboard = () => {
             }
         }).catch(error => {
             console.error('Failed to hydrate the signed-in profile:', error);
-        }).finally(() => setLoading(false));
+        });
+
 
         fetchStats(parsedUser.id).then(res => {
+            if (!active) return;
             if (res && res.attendedPrograms) {
                 setAttendedProgramsList(res.attendedPrograms);
             }
@@ -247,6 +248,7 @@ export const useStudentDashboard = () => {
         fetchNotifications(parsedUser);
 
         // Region fetching handled in dedicated useEffect below for effectiveUser
+        return () => { active = false; };
 
     }, [auth.status, auth.profile?.id, isPreviewMode, navigate, fetchStats, fetchBadgeData, fetchNotifications, fetchSchedules, setUser]);
 
@@ -258,7 +260,7 @@ export const useStudentDashboard = () => {
                 .from('notices')
                 .select('content')
                 .eq('category', CATEGORIES.SYSTEM)
-                .eq('title', 'STUDENT_DASHBOARD_CONFIG')
+                .eq('title', STUDENT_DASHBOARD_CONFIG_TITLE)
                 .maybeSingle();
 
             if (error) throw error;
@@ -266,18 +268,7 @@ export const useStudentDashboard = () => {
             if (data && data.content) {
                 try {
                     const parsed = JSON.parse(data.content);
-                    if (Array.isArray(parsed)) {
-                        const filtered = parsed.filter(c => c.id !== 'gallery');
-                        const merged = DEFAULT_STUDENT_DASHBOARD_ITEMS.map(def => {
-                            const found = filtered.find(f => f.id === def.id);
-                            return found ? { ...def, ...found } : def;
-                        });
-                        const ordered = [
-                            ...filtered.map(f => merged.find(m => m.id === f.id)).filter(Boolean),
-                            ...merged.filter(m => !filtered.find(f => f.id === m.id))
-                        ];
-                        setDashboardConfig(ordered);
-                    }
+                    setDashboardConfig(resolveStudentDashboardLayout(parsed));
                 } catch (e) {
                     console.error('Failed to parse dashboard config', e);
                 }
@@ -430,9 +421,6 @@ export const useStudentDashboard = () => {
 
 
     const isNoticeEnded = (n) => {
-        if (n.program_status === 'COMPLETED' || n.program_status === 'CANCELLED') return true;
-        if ((n.guest_properties?.is_ended ?? n.is_ended) === true) return true;
-        
         const pDateStr = n.program_end_date || n.program_date;
         if (!pDateStr) return false;
         const pDate = new Date(pDateStr);
@@ -442,8 +430,7 @@ export const useStudentDashboard = () => {
         return new Date() >= pEndDate;
     };
 
-    // 종료 여부와 별개로 프로그램 일정에 오늘이 포함되면 자정까지 노출한다.
-    // 단일 일정(program_date)과 여러 날 일정(start/end)을 모두 같은 기준으로 처리한다.
+    // Approval and attendance flows use the scheduled date independently of visibility.
     const isProgramScheduledToday = (n) => {
         const today = startOfDay(new Date());
         const startValue = n.program_start_date || n.program_date || n.program_end_date;
@@ -501,13 +488,12 @@ export const useStudentDashboard = () => {
         return isVisibleForStudentRegion(n);
     });
 
-    const filteredPrograms = sortStudentPrograms(allPrograms.filter(n => {
-        if (n.program_status === 'CANCELLED') return false;
+    const availablePrograms = allPrograms.filter(n => !isProgramClosed(n));
+    const filteredPrograms = sortStudentPrograms(availablePrograms.filter(n => {
         // Safe calendar previews must also appear in the program tab before
         // recruitment opens, without requiring unpublished detail fields.
         if (getRecruitment(n).status === 'SCHEDULED') return true;
 
-        // 종료됐더라도 일정이 오늘이면 당일 자정까지 학생 화면에 유지한다.
         const isScheduledToday = isProgramScheduledToday(n);
         if (isNoticeEnded(n) && !isScheduledToday) return false;
 
@@ -521,10 +507,7 @@ export const useStudentDashboard = () => {
 
     const homeNotices = filteredNotices.slice(0, 3);
 
-    // 홈 탭의 '내가 신청한 프로그램': 오늘 진행/종료된 프로그램 및 미래 신청 프로그램 포함 (오늘 종료된 프로그램도 홈 탭에서 피드백 작성 가능)
-    const homePrograms = sortStudentPrograms(allPrograms.filter(n => {
-        if (n.program_status === 'CANCELLED') return false;
-
+    const homePrograms = sortStudentPrograms(availablePrograms.filter(n => {
         const todayStart = startOfDay(new Date());
         const isJoined = responses[n.id] === 'JOIN' || responses[n.id] === 'WAITLIST';
         const isScheduledToday = isProgramScheduledToday(n);

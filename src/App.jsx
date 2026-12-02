@@ -1,5 +1,7 @@
-import React, { Suspense, lazy, useEffect } from 'react'
+import React, { Suspense, lazy, useEffect, useRef } from 'react'
 import { BrowserRouter, Navigate, Routes, Route, useLocation } from 'react-router-dom'
+import { hosting } from '../firebase.json'
+import { programQrRedirects } from './utils/programQrLaunch'
 import { supabase } from './supabaseClient'
 import { useAuth } from './auth/AuthProvider'
 import { getHomeEntry } from './auth/homeEntry'
@@ -8,6 +10,7 @@ import { serverIntegrationsEnabled } from './utils/serverIntegration'
 import { trackUserWebActivity } from './utils/userActivityUtils'
 import AppAlertDialog from './components/common/AppAlertDialog'
 import AuthenticatedTermsGate from './components/auth/AuthenticatedTermsGate'
+import ConnectionLoading from './components/common/ConnectionLoading'
 
 // Keep the initial module graph small. Previously every admin, analytics,
 // kiosk, student and signage dependency was transformed before the landing
@@ -20,6 +23,7 @@ const AdminDashboard = lazy(() => import('./pages/AdminDashboard'))
 const StudentDashboard = lazy(() => import('./pages/StudentDashboard'))
 const Kiosk = lazy(() => import('./pages/Kiosk'))
 const PublicProgramDetail = lazy(() => import('./pages/PublicProgramDetail'))
+const PublicContentPost = lazy(() => import('./pages/PublicContentPost'))
 const PublicSurveyPage = lazy(() => import('./pages/PublicSurveyPage'))
 const GuestMobileWelcome = lazy(() => import('./pages/GuestMobileWelcome'))
 const StandaloneLiveChat = lazy(() => import('./pages/StandaloneLiveChat'))
@@ -29,6 +33,7 @@ const TvSignageViewer = lazy(() => import('./pages/TvSignageViewer'))
 const ScreenViewer = lazy(() => import('./pages/ScreenViewer'))
 const CommunityChannelPage = lazy(() => import('./pages/CommunityChannelPage'))
 const HaifnIntroduction = lazy(() => import('./pages/HaifnIntroduction'))
+const challengeQrRoutes = programQrRedirects(hosting.redirects)
 
 function HomeEntry() {
     const auth = useAuth()
@@ -42,7 +47,7 @@ function HomeEntry() {
         return <Navigate to={`/${destination}${location.search}`} replace />
     }
     if (destination === 'waiting') {
-        return <main className="flex min-h-screen items-center justify-center bg-[#F8F9FA] px-6 text-center font-bold text-gray-700" aria-label="로그인 상태 확인 중">접속을 준비하고 있습니다...</main>
+        return <ConnectionLoading />
     }
     if (destination === 'retry') {
         return <main className="flex min-h-screen flex-col items-center justify-center gap-4 bg-[#F8F9FA] px-6 text-center">
@@ -55,6 +60,7 @@ function HomeEntry() {
 
 function App() {
     const auth = useAuth()
+    const trackedWebProfile = useRef(null)
     useEffect(() => {
         if (window.location.pathname.toLowerCase() === '/screen') return;
         const loadGlobalSettings = async () => {
@@ -83,10 +89,16 @@ function App() {
     }, []);
 
     useEffect(() => {
+        if (auth.status === 'anonymous') {
+            trackedWebProfile.current = null;
+            return;
+        }
         if (auth.status !== 'authenticated' || !auth.profile?.id) return;
-        // This write is optional for startup. Use the verified profile rather
-        // than an old local copy, and let routing complete before recording it.
+        if (trackedWebProfile.current === auth.profile.id) return;
+        // Token refresh and resume revalidate the same profile. Count the page
+        // access once, after the profile has been verified.
         const timer = window.setTimeout(() => {
+            trackedWebProfile.current = auth.profile.id;
             void trackUserWebActivity(auth.profile, { force: true }).catch(error => {
                 console.error('Failed to track web session:', error);
             });
@@ -99,7 +111,7 @@ function App() {
             {window.location.pathname.toLowerCase() !== '/screen' && <AppAlertDialog />}
             <AuthenticatedTermsGate />
             <BrowserRouter>
-                <Suspense fallback={<div className="flex min-h-screen items-center justify-center bg-[#F8F9FA] px-6 text-center font-bold text-gray-700">화면을 불러오고 있습니다...</div>}>
+                <Suspense fallback={<ConnectionLoading />}>
                     <Routes>
                         <Route path="/" element={<HomeEntry />} />
                         <Route path="/oauth/consent" element={<OAuthConsent />} />
@@ -107,6 +119,10 @@ function App() {
                         <Route path="/guest" element={<GuestMobileWelcome />} />
                         <Route path="/welcome" element={<HaifnIntroduction />} />
                         <Route path="/p/:id" element={<PublicProgramDetail />} />
+                        <Route path="/content/:id" element={<PublicContentPost />} />
+                        {challengeQrRoutes.map(({ source, destination }) => (
+                            <Route key={source} path={source} element={<Navigate to={destination} replace />} />
+                        ))}
                         <Route path="/survey/:token" element={<PublicSurveyPage />} />
                         <Route path="/community/:id" element={<CommunityChannelPage />} />
                         <Route path="/haifn" element={<Navigate to="/welcome" replace />} />

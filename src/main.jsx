@@ -1,13 +1,16 @@
 import React, { Suspense, lazy } from 'react'
 import ReactDOM from 'react-dom'
 import { createRoot } from 'react-dom/client'
+import { hosting } from '../firebase.json'
 import App from './App.jsx'
 import './index.css'
 import { AuthProvider } from './auth/AuthProvider.jsx'
 import ChunkLoadBoundary from './components/ChunkLoadBoundary.jsx'
 import { installChunkRecovery } from './utils/chunkRecovery.js'
+import { installProgramQrLaunch, programQrRedirects } from './utils/programQrLaunch.js'
 
 installChunkRecovery();
+installProgramQrLaunch(window, programQrRedirects(hosting.redirects));
 
 const container = document.getElementById('root');
 const exhibitRoute = /^\/(?:2026christmas|haifn-christmas)(?:\/(tv|manage))?\/?$/i.exec(window.location.pathname);

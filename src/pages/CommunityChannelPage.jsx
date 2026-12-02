@@ -11,6 +11,7 @@ export default function CommunityChannelPage() {
     const { id } = useParams();
     const [searchParams] = useSearchParams();
     const initialPostId = searchParams.get('post');
+    const initialMissionId = searchParams.get('mission');
     const navigate = useNavigate();
     const closeCommunity = () => {
         if (searchParams.get('from') === 'push')
@@ -76,7 +77,7 @@ export default function CommunityChannelPage() {
                 : failure.message || '커뮤니티에 들어가지 못했어요. 다시 시도해주세요.');
         } finally { setJoining(false); }
     };
-    if (channel && user) return <CommunityModal key={channel.id} channel={channel} notice={notice} user={user} initialPostId={initialPostId}
+    if (channel && user) return <CommunityModal key={channel.id} channel={channel} notice={notice} user={user} initialPostId={initialPostId} initialMissionId={initialMissionId}
         manageHistory={false} onClose={closeCommunity} />;
     if (loading || ['initializing', 'restoring'].includes(auth.status)
         || (user && preview?.status === 'ACTIVE' && !entryFailed))

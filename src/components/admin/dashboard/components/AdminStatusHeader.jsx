@@ -1,5 +1,5 @@
 import React from 'react';
-import { Tablet, RotateCw, Activity, LogOut, Bell, BellOff } from 'lucide-react';
+import { Tablet, RotateCw, Activity, LogOut, Bell, BellOff, UserPlus } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import AdminPageHeader from '../../common/AdminPageHeader';
 
@@ -11,7 +11,8 @@ const AdminStatusHeader = ({
     handleBatchCheckout,
     fetchData,
     isAlertEnabled,
-    handleToggleAlert
+    handleToggleAlert,
+    onProxyCheckin
 }) => {
     const navigate = useNavigate();
 
@@ -25,6 +26,10 @@ const AdminStatusHeader = ({
 
     const actions = (
         <>
+            <button type="button" onClick={onProxyCheckin}
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-blue-700 px-4 py-2.5 text-sm font-bold text-white hover:bg-blue-800">
+                <UserPlus size={18} aria-hidden="true" /> 대리 체크인
+            </button>
             {activeUserCount > 0 && (
                 <button
                     onClick={() => handleBatchCheckout(Object.keys(currentLocations).filter(uid =>

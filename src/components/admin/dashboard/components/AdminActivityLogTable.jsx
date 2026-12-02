@@ -31,12 +31,14 @@ const AdminActivityLogTable = ({ users = [] }) => {
             if (txError) console.error('Failed to fetch admin transactions:', txError);
 
             // 2. Fetch admin manual logs
-            const { data: logData, error: logError } = await supabase
-                .from('logs')
-                .select('*')
-                .in('type', ['MANUAL_CHECKIN', 'ADMIN_ACTION', 'USER_MERGE'])
-                .order('created_at', { ascending: false })
-                .limit(300);
+            const activityTypes = ['MANUAL_CHECKIN', 'ADMIN_ACTION', 'USER_MERGE'];
+            const activityQuery = () => supabase.from('logs').select('*')
+                .order('created_at', { ascending: false }).limit(300);
+            let { data: logData, error: logError } = await activityQuery()
+                .or(`type.in.(${activityTypes.join(',')}),proxy_checkin_admin_id.not.is.null`);
+            if (logError?.code === '42703') {
+                ({ data: logData, error: logError } = await activityQuery().in('type', activityTypes));
+            }
 
             if (logError) console.error('Failed to fetch admin logs:', logError);
 
@@ -70,19 +72,21 @@ const AdminActivityLogTable = ({ users = [] }) => {
 
             // Transform admin logs
             (logData || []).forEach(lg => {
-                const adminUser = userMap.get(lg.admin_id || lg.user_id);
+                const adminUser = userMap.get(lg.proxy_checkin_admin_id || lg.admin_id || lg.user_id);
                 const targetUser = userMap.get(lg.target_user_id || lg.user_id);
                 const isMerge = lg.type === 'USER_MERGE';
                 combined.push({
                     id: `lg_${lg.id}`,
-                    createdAt: lg.created_at,
+                    createdAt: lg.proxy_checkin_recorded_at || lg.created_at,
                     adminName: adminUser ? adminUser.name : '관리자',
                     targetName: targetUser ? targetUser.name : '이용자',
                     targetSchool: targetUser ? targetUser.school || '' : '',
                     actionType: isMerge ? 'MERGE' : 'MANUAL',
-                    actionLabel: isMerge ? '회원 데이터 병합' : '수기 입실 등록',
+                    actionLabel: lg.proxy_checkin_admin_id ? '대리 체크인' : isMerge ? '회원 데이터 병합' : '수기 입실 등록',
                     amount: 0,
-                    details: lg.remarks || lg.metadata?.description || (isMerge ? '임시 계정 병합 처리' : '현장 수기 작성')
+                    details: lg.proxy_checkin_admin_id
+                        ? `${formatKST(lg.created_at)} 입실`
+                        : lg.remarks || lg.metadata?.description || (isMerge ? '임시 계정 병합 처리' : '현장 수기 작성')
                 });
             });
 

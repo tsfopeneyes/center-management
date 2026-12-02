@@ -59,7 +59,7 @@ const StudentCenterTab = ({
     const fetchContents = async ({ throwOnError = false } = {}) => {
         setLoadingContents(true);
         try {
-            let query = supabase.from('contents').select('*, schools(region)');
+            let query = supabase.from('contents').select('*, schools(region)').eq('is_active',true);
             
             // Region selection filter (matching simplified 'ALL', 'GANGDONG', 'GANGSEO' regional scope)
             if (selectedRegion === 'GANGDONG') {
@@ -234,6 +234,7 @@ const StudentCenterTab = ({
 
                             const renderList = (items, categoryLabel, CategoryIcon, locationLabel, tutorialIndex) => {
                                 if (items.length === 0) return null;
+                                const singleContent = items.length === 1;
                                 return (
                                     <div
                                         data-tour={tutorialMode ? `tutorial-content-card-${tutorialIndex}` : undefined}
@@ -256,8 +257,14 @@ const StudentCenterTab = ({
 
                                                 return (
                                                     <article key={item.id} onClick={()=>setSelectedContent(item)} className={`group cursor-pointer overflow-hidden rounded-[20px] border border-[#E7D8C4] bg-white shadow-sm transition hover:-translate-y-0.5 hover:shadow-toss-elevated active:scale-[0.98] ${itemIndex === 0 ? 'col-span-2' : ''}`}>
-                                                        {item.image_url?<ContentImage src={item.image_url} alt={item.name} fit="cover" className={`${itemIndex === 0 ? 'aspect-[2/1]' : 'aspect-square'} w-full`} imageClassName="h-full"/>:<div className={`flex ${itemIndex === 0 ? 'aspect-[2/1]' : 'aspect-square'} items-center justify-center bg-[#F4DDD4] text-[#CF3A27]`}><Store size={28}/></div>}
-                                                        <div className="p-3.5"><h4 className="line-clamp-1 font-extrabold text-tossGrey900 transition group-hover:text-[#CF3A27]">{item.name}</h4>
+                                                        {singleContent && item.image_url ? (
+                                                            <ContentImage src={item.image_url} alt={item.name} fit="natural" />
+                                                        ) : item.image_url ? (
+                                                            <ContentImage src={item.image_url} alt={item.name} fit="cover" className={`${itemIndex === 0 ? 'aspect-[2/1]' : 'aspect-square'} w-full`} imageClassName="h-full" />
+                                                        ) : (
+                                                            <div className={`flex ${singleContent ? 'aspect-video max-h-[360px]' : itemIndex === 0 ? 'aspect-[2/1]' : 'aspect-square'} items-center justify-center bg-[#F4DDD4] text-[#CF3A27]`}><Store size={28} /></div>
+                                                        )}
+                                                        <div className="p-3.5"><h4 className={`font-extrabold text-tossGrey900 transition group-hover:text-[#CF3A27] ${singleContent ? 'break-words text-lg' : 'line-clamp-1'}`}>{item.name}</h4>
                                                         {item.short_description && <p className="mt-1 line-clamp-2 min-h-8 text-[11px] font-medium leading-relaxed text-tossGrey500">{item.short_description}</p>}<div className="mt-3 flex items-center gap-1.5 border-t border-tossGrey100 pt-2.5 text-[10px] font-bold text-tossGrey600"><MapPin size={12}/>{item.location}</div></div>
                                                     </article>
                                                 );

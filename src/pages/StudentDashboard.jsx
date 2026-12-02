@@ -1,6 +1,7 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, lazy, Suspense } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useNavigate, useLocation } from 'react-router-dom';
+import { PROGRAM_FEEDBACK_REMINDER, programFeedbackReminderPath } from '../utils/programFeedbackReminder';
 import confetti from 'canvas-confetti';
 import { Home, Calendar, BookOpen, Award, Store, Menu, X, Settings, ShieldCheck, LogOut, Bell, Share2, QrCode, Clock3, MessageCircle } from 'lucide-react';
 import { TAB_NAMES } from '../constants/appConstants';
@@ -13,40 +14,50 @@ import useModalClose from '../hooks/useModalClose';
 
 // Tabs
 import StudentHomeTab from '../components/student/StudentHomeTab';
-import StudentBadgesTab from '../components/student/StudentBadgesTab';
-import StudentCenterTab from '../components/student/StudentCenterTab';
-import StudentNoticesTab from '../components/student/StudentNoticesTab';
-import StudentCalendarTab from '../components/student/StudentCalendarTab';
-import StudentChat from '../components/student/StudentChat';
-import StudentHaifnTab from '../components/student/StudentHaifnTab';
 import { userApi } from '../api/userApi';
 import { noticesApi } from '../api/noticesApi';
 import UserAvatar from '../components/common/UserAvatar';
 import StudentImpersonateBar from '../components/student/modals/StudentImpersonateBar';
-import StudentGuidedTour from '../components/student/StudentGuidedTour';
 
 // Extracted Modals
-import NoticeModal from '../components/student/NoticeModal';
 import { BadgeModal } from '../components/student/BadgeComponents';
-import ProfileSettingsModal from '../components/student/modals/ProfileSettingsModal';
-import NotificationsModal from '../components/student/modals/NotificationsModal';
-import ProgramHistoryModal from '../components/student/modals/ProgramHistoryModal';
-import SignUpForm from '../components/auth/SignUpForm';
-import QRModal from '../components/student/modals/QRModal';
 import { useFCM } from '../hooks/useFCM';
-import ParticipantModal from '../components/admin/board/components/modals/ParticipantModal';
-import CoffeeChatModal from '../components/student/modals/CoffeeChatModal';
-import VisitProgramPrompt from '../components/student/modals/VisitProgramPrompt';
-import StudentCheckinSurveyModal from '../components/student/modals/StudentCheckinSurveyModal';
 import { useCoffeeChatRealtime } from '../hooks/useCoffeeChatRealtime';
 import { supabase } from '../supabaseClient';
 import { requestSupabaseFunction } from '../utils/supabaseRest';
 import { buildTutorialNotice, buildTutorialPrograms, isTutorialNotice, isTutorialProgram } from '../components/student/studentTutorialData';
 import { getTodayVisitState } from '../utils/visitLifecycle';
 import PushPermissionPrompt from '../components/student/modals/PushPermissionPrompt';
-import DirectMessagesModal from '../components/student/DirectMessagesModal';
 import { useDirectMessages } from '../hooks/useDirectMessages';
 import { isPullRefresh, refreshVisibleData } from '../utils/dataRefresh';
+import ConnectionLoading from '../components/common/ConnectionLoading';
+
+const StudentBadgesTab = deferredComponent(() => import('../components/student/StudentBadgesTab'));
+const StudentCenterTab = deferredComponent(() => import('../components/student/StudentCenterTab'));
+const StudentNoticesTab = deferredComponent(() => import('../components/student/StudentNoticesTab'));
+const StudentCalendarTab = deferredComponent(() => import('../components/student/StudentCalendarTab'));
+const StudentChat = deferredComponent(() => import('../components/student/StudentChat'));
+const StudentHaifnTab = deferredComponent(() => import('../components/student/StudentHaifnTab'));
+const StudentGuidedTour = deferredComponent(() => import('../components/student/StudentGuidedTour'));
+const NoticeModal = deferredComponent(() => import('../components/student/NoticeModal'));
+const ProfileSettingsModal = deferredComponent(() => import('../components/student/modals/ProfileSettingsModal'));
+const NotificationsModal = deferredComponent(() => import('../components/student/modals/NotificationsModal'));
+const ProgramHistoryModal = deferredComponent(() => import('../components/student/modals/ProgramHistoryModal'));
+const SignUpForm = deferredComponent(() => import('../components/auth/SignUpForm'));
+const QRModal = deferredComponent(() => import('../components/student/modals/QRModal'));
+const ParticipantModal = deferredComponent(() => import('../components/admin/board/components/modals/ParticipantModal'));
+const CoffeeChatModal = deferredComponent(() => import('../components/student/modals/CoffeeChatModal'));
+const VisitProgramPrompt = deferredComponent(() => import('../components/student/modals/VisitProgramPrompt'));
+const StudentCheckinSurveyModal = deferredComponent(() => import('../components/student/modals/StudentCheckinSurveyModal'));
+const DirectMessagesModal = deferredComponent(() => import('../components/student/DirectMessagesModal'));
+
+// Each surface owns its boundary so opening a modal keeps home visible.
+function deferredComponent(load) {
+    const Component = lazy(load);
+    return function DeferredComponent(props) {
+        return <Suspense fallback={null}><Component {...props} /></Suspense>;
+    };
+}
 
 const createInitialTutorialSession = () => ({
     step: 'start',
@@ -179,8 +190,12 @@ const StudentDashboard = () => {
     const [showCheckinSurveyModal, setShowCheckinSurveyModal] = useState(false);
     const [finishedCheckinSurvey, setFinishedCheckinSurvey] = useState(null);
     const programPromptCheckin = location.state?.visitProgramCheckin;
-    const hasProgramPromptVisit = programPromptCheckin?.id && programPromptCheckin.userId === user?.id &&
-        Date.now() - Date.parse(location.state?.checkinTime) < 30 * 60 * 1000;
+    const programPromptCheckinTime = location.state?.checkinTime;
+    const isRecentProgramPromptCheckin = useMemo(
+        () => Date.now() - Date.parse(programPromptCheckinTime) < 30 * 60 * 1000,
+        [programPromptCheckin?.id, programPromptCheckinTime]
+    );
+    const hasProgramPromptVisit = isRecentProgramPromptCheckin && programPromptCheckin?.id && programPromptCheckin.userId === user?.id;
     const [checkinLocationName, setCheckinLocationName] = useState('');
     const checkinSurveyVisitRef = React.useRef(null);
     const [visitStatus, setVisitStatus] = useState(null);
@@ -1040,6 +1055,11 @@ const StudentDashboard = () => {
     };
 
     const openNotificationNotice = (notification) => {
+        if (notification.notification_type === PROGRAM_FEEDBACK_REMINDER && /^[1-9]\d*$/.test(String(notification.notice_id))) {
+            setShowNotificationsModal(false);
+            navigate(programFeedbackReminderPath(notification.notice_id));
+            return;
+        }
         const targetNotice = findNoticeForNotification(notification);
         if (!targetNotice) return;
         setShowNotificationsModal(false);
@@ -1054,8 +1074,9 @@ const StudentDashboard = () => {
 
     const notificationsForModal = notifications.map((notification) => ({
         ...notification,
-        is_notice_linked: Boolean(findNoticeForNotification(notification)),
-        notification_action_label: notification.notification_type === 'RECRUITMENT_SAVED'
+        is_notice_linked: notification.notification_type === PROGRAM_FEEDBACK_REMINDER
+            ? /^[1-9]\d*$/.test(String(notification.notice_id)) : Boolean(findNoticeForNotification(notification)),
+        notification_action_label: notification.notification_type === PROGRAM_FEEDBACK_REMINDER ? '피드백 작성' : notification.notification_type === 'RECRUITMENT_SAVED'
             ? '등록 확인'
             : '눌러서 글 보기'
     }));
@@ -1070,6 +1091,10 @@ const StudentDashboard = () => {
 
     const handleTutorialResponse = (noticeId, status, ...applicationArgs) => {
         if (!isTutorialProgram(noticeId)) {
+            if (hookData.impersonatedUser) {
+                window.alert('학생 미리보기에서는 신청을 변경할 수 없어요.');
+                return false;
+            }
             return handleResponse(noticeId, status, ...applicationArgs);
         }
         setTutorialSession((current) => ({
@@ -1548,7 +1573,7 @@ const StudentDashboard = () => {
     }, [activeTab]);
 
     if (loading || !user) {
-        return <div className="w-full md:max-w-lg mx-auto min-h-screen bg-gray-50" aria-hidden="true" />;
+        return <ConnectionLoading />;
     }
 
     const effectiveRegion = isAdminOrStaff(user)
@@ -1600,7 +1625,7 @@ const StudentDashboard = () => {
             onTouchEnd={onTouchEnd}
             onTouchCancel={() => { pullStart.current = null; }}
         >
-            {(pullRefreshing || pullRefreshError) && <div role="status" className="sticky top-0 z-50 bg-[#F7EFE2] px-5 py-3 text-center text-sm font-bold text-gray-700">{pullRefreshing ? '최신 정보를 불러오고 있어요...' : pullRefreshError}</div>}
+            {pullRefreshError && <div role="status" className="sticky top-0 z-50 bg-[#F7EFE2] px-5 py-3 text-center text-sm font-bold text-gray-700">{pullRefreshError}</div>}
             {!hookData.impersonatedUser && !isPreviewMode && <PushPermissionPrompt user={user} />}
             <AnimatePresence>
                 {recruitmentSavedPreview && (
@@ -2422,7 +2447,7 @@ const StudentDashboard = () => {
                     key={activeTab}
                     custom={direction}
                     variants={tabVariants}
-                    initial="enter"
+                    initial={false}
                     animate="center"
                     exit="exit"
                     transition={{

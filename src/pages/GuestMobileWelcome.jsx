@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
+import { programFeedbackReminderPath } from '../utils/programFeedbackReminder';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Sparkles, User, School, ArrowRight, Check, CheckCircle2, ChevronRight, X, LogOut, Clock, LogIn, Lock, AlertCircle, Phone, ShieldCheck, Calendar, BookOpen } from 'lucide-react';
 import confetti from 'canvas-confetti';
@@ -111,7 +112,8 @@ const GuestMobileWelcome = ({ isQRCheckin = true, surveyLoginToken = '', onSurve
         }
         if (!isProgramLoginFlow || !programLoginId) return false;
         localStorage.removeItem('pendingProgramJoin');
-        navigate(`/p/${encodeURIComponent(programLoginId)}`, {
+        const returnPath = searchParams.get('feedback') === '1' ? programFeedbackReminderPath(programLoginId) : `/p/${encodeURIComponent(programLoginId)}`;
+        navigate(returnPath, {
             replace: true,
             state: { fromProgramLogin: true }
         });
@@ -222,7 +224,7 @@ const GuestMobileWelcome = ({ isQRCheckin = true, surveyLoginToken = '', onSurve
         return () => { cancelled = true; };
     }, [qrToken, requiresRotatingQr]);
 
-    const recordMobileVisitEvent = useCallback(async (visit) => {
+    const recordMobileVisitEvent = useCallback(async (visit, { linkGuest = false } = {}) => {
         if (!requiresRotatingQr) {
             return recordVisitEvent(visit);
         }
@@ -236,10 +238,21 @@ const GuestMobileWelcome = ({ isQRCheckin = true, surveyLoginToken = '', onSurve
                 locationId: visit.locationId,
                 type: visit.type,
             }, 1);
-            return recordVisitEvent({
+            const result = await recordVisitEvent({
                 ...visit,
                 locationId: visit.type === 'CHECKOUT' ? visit.locationId : validation.locationId,
             });
+            const event = result.event || result.state?.lastEvent;
+            if (linkGuest && visit.type === 'CHECKIN' && event?.type === 'CHECKIN' && event.id
+                && ['CREATED', 'RECONCILED'].includes(result.outcome)) {
+                // A failure to reconcile must not undo or duplicate the visit.
+                await requestSupabaseFunction('kiosk-qr', {
+                    action: 'link-guest-attendance',
+                    presenceGrant: qrAccess.presenceGrant,
+                    checkinId: String(event.id),
+                }, 1).catch(() => console.warn('Guest program attendance was not reconciled.'));
+            }
+            return result;
         } catch (error) {
             if (isKioskQrAccessError(error?.message)) {
                 setQrAccess({ status: 'INVALID', presenceGrant: null, location: null, expiresAt: null });
@@ -1007,7 +1020,15 @@ const GuestMobileWelcome = ({ isQRCheckin = true, surveyLoginToken = '', onSurve
             const guestCandidates = await requestSupabaseRest(
                 `users?select=*&user_group=eq.${encodeURIComponent('게스트')}&or=(name.eq.${encodeURIComponent(cleanName)},name.eq.${encodeURIComponent(legacyGuestName)})`
             );
-            const existingGuest = findMatchingGuestAccount(guestCandidates, cleanName, cleanSchool);
+            // Never overwrite a different person's birth date to reuse a guest
+            // profile. A school mismatch doesn't block the later attendance link.
+            const sameBirthCandidates = (guestCandidates || []).filter(candidate =>
+                String(candidate.birth || '').trim() === birthInfo.yymmdd &&
+                findMatchingGuestAccount([candidate], cleanName, cleanSchool)
+            );
+            const existingGuest = isQRCheckin
+                ? (sameBirthCandidates.length === 1 ? sameBirthCandidates[0] : null)
+                : findMatchingGuestAccount(guestCandidates, cleanName, cleanSchool);
             const privacyPreferences = buildGuestPrivacyPreferences(existingGuest?.preferences, birthInfo.isUnder14);
 
             const memberCandidates = await requestSupabaseRest(
@@ -1108,7 +1129,9 @@ const GuestMobileWelcome = ({ isQRCheckin = true, surveyLoginToken = '', onSurve
             // Record the visit before an optional modern survey, so one-time
             // eligibility can be resolved using this visit's completion receipt.
             if (modernSurveyLink && isQRCheckin) {
-                const visit = await recordMobileVisitEvent({ userId: guestUserId, locationId: haifnLoc.id, type: 'CHECKIN' });
+                const visit = await recordMobileVisitEvent(
+                    { userId: guestUserId, locationId: haifnLoc.id, type: 'CHECKIN' }, { linkGuest: true }
+                );
                 if (!['CREATED','RECONCILED'].includes(visit.outcome)) throw new Error('이미 이용 중입니다. QR로 현재 이용 상태를 확인해 주세요.');
                 modernGuestVisitRef.current = (visit.event || visit.state?.lastEvent)?.id || null;
                 await markTodayProgramAttendance(guestUserId).catch(error => console.error('Guest attendance reconciliation failed:', error));
@@ -1172,7 +1195,7 @@ const GuestMobileWelcome = ({ isQRCheckin = true, surveyLoginToken = '', onSurve
                     userId: guestUserId,
                     locationId: haifnLoc.id,
                     type: 'CHECKIN',
-                });
+                }, { linkGuest: true });
                 if (!['CREATED', 'RECONCILED'].includes(checkinResult.outcome)) {
                     throw new Error('이미 오늘의 이용 기록이 있습니다. 같은 QR로 체크아웃을 진행해주세요.');
                 }
@@ -2030,8 +2053,7 @@ const GuestMobileWelcome = ({ isQRCheckin = true, surveyLoginToken = '', onSurve
 
             <VisitProgramPrompt
                 key={programPromptVisit?.id}
-                visit={(step === 'SUCCESS' && programPromptVisit?.event === 'CHECKIN') ||
-                    (step === 'CHECKOUT_SUCCESS' && programPromptVisit?.event === 'CHECKOUT') ? programPromptVisit : null}
+                visit={programPromptVisit}
                 wait={showCheckoutSurvey}
             />
 

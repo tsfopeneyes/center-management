@@ -11,6 +11,9 @@
     ],
     "start_url": ".",
     "display": "standalone",
+    "launch_handler": {
+        "client_mode": "navigate-existing"
+    },
     "theme_color": "#F7EFE2",
     "background_color": "#F7EFE2"
 }

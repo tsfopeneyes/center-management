@@ -1,3 +1,4 @@
+import { getOnlineChallengeMissionPeriod, isFreeParticipationChallenge } from '../../../utils/challengeParticipation';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowLeft, Camera, Check, MessageCircle, Pencil, Pin, Send, Trash2, X } from 'lucide-react';
@@ -9,7 +10,6 @@ import { commentReactionsApi } from '../../../api/commentReactionsApi';
 import { challengeMissionsApi } from '../../../api/challengeMissionsApi';
 import { compressImage } from '../../../utils/imageUtils';
 import { supabase, supabaseUrl } from '../../../supabaseClient';
-import { getKSTDateString } from '../../../utils/dateUtils';
 import { isAccountAuthEnabled } from '../../../auth/accountAuthRuntime';
 import { uploadAccountImage } from '../../../auth/accountMedia';
 import useCommentReactionLongPress from '../../../hooks/useCommentReactionLongPress';
@@ -40,13 +40,14 @@ const MISSION_BADGE_COLORS = [
 
 const UnreadDivider = ({ anchorRef }) => <div ref={anchorRef} role="separator" aria-label="여기부터 읽지 않은 새 글" className="flex items-center gap-3 py-1"><span className="h-px flex-1 bg-[#CF3A27]/45"/><span className="shrink-0 text-[11px] font-black text-[#CF3A27]">새 글</span><span className="h-px flex-1 bg-[#CF3A27]/45"/></div>;
 
-export default function CommunityModal({ notice: sourceNotice = null, channel: initialChannel = null, user, initialFilter = null, initialPostId = null, onClose, onMissionCompleted, manageHistory = true }) {
+export default function CommunityModal({ notice: sourceNotice = null, channel: initialChannel = null, user, initialFilter = null, initialMissionId = null, initialPostId = null, onClose, onMissionCompleted, manageHistory = true }) {
     const channelsApi = communityChannelsApi;
     const socialApi = challengeCommunityApi;
     const missionApi = challengeMissionsApi;
     const commentsApi = commentReactionsApi;
     const feedApi = communityFeedApi;
     const notice = sourceNotice || {};
+    const freeParticipation = isFreeParticipationChallenge(notice);
     const isOnlineChallenge = notice.is_challenge === true && notice.challenge_format === 'ONLINE';
     const [channel, setChannel] = useState(initialChannel);
     const [loadError, setLoadError] = useState('');
@@ -60,7 +61,7 @@ export default function CommunityModal({ notice: sourceNotice = null, channel: i
     const [isAnnouncement, setIsAnnouncement] = useState(false);
     const [channelId, setChannelId] = useState(null);
     const [applicantCount, setApplicantCount] = useState(null);
-    const [adminHasJoined, setAdminHasJoined] = useState(false);
+    const [canRecordMission, setCanRecordMission] = useState(false);
     const [submitting, setSubmitting] = useState(false);
     const [commentInputs, setCommentInputs] = useState({});
     const [commentMentions, setCommentMentions] = useState({});
@@ -94,15 +95,18 @@ export default function CommunityModal({ notice: sourceNotice = null, channel: i
     const ownSubmissions = submissions.filter(item => item.participant_id === user.id);
     const ownProgress = getChallengeProgress(notice, ownSubmissions);
     const isAdmin = isAdminOrStaff(user);
-    const today = getKSTDateString(currentTime);
-    const isBeforeStart = Boolean(isOnlineChallenge && notice.program_start_date && today < notice.program_start_date);
-    const isAfterEnd = Boolean(isOnlineChallenge && notice.program_end_date && today > notice.program_end_date);
-    const canWrite = channel?.status === 'ACTIVE' && (!notice.is_challenge || isAdmin || adminHasJoined);
-    const canSubmitMission = isOnlineChallenge && canWrite && !isBeforeStart && !isAfterEnd;
+    const { today, status: missionPeriod } = getOnlineChallengeMissionPeriod(notice, currentTime);
+    const isBeforeStart = missionPeriod === 'UPCOMING';
+    const isAfterEnd = missionPeriod === 'ENDED';
+    const withinMissionPeriod = missionPeriod === 'OPEN';
+    const mustSelectMission = freeParticipation && !isAdmin;
+    const canWrite = channel?.status === 'ACTIVE' && (!notice.is_challenge || isAdmin || canRecordMission)
+        && (!mustSelectMission || withinMissionPeriod);
+    const canSubmitMission = isOnlineChallenge && canWrite && withinMissionPeriod;
     const { open: showSuccessMessage, show: openSuccessMessage, close: closeSuccessMessage } = useChallengeSuccessMessage({
         challengeId: notice.id, userId: user.id,
         ready: isOnlineChallenge && !loading && !loadError,
-        eligible: adminHasJoined || ownSubmissions.length > 0,
+        eligible: canRecordMission || ownSubmissions.length > 0,
         autoEnabled: !onMissionCompleted,
         isSuccess: ownProgress.isSuccess,
     });
@@ -140,7 +144,7 @@ export default function CommunityModal({ notice: sourceNotice = null, channel: i
     }, [onClose, showSessionDialog, manageHistory]);
 
     const eligibleMissions = useMemo(() => missions.filter(mission => canWriteMissionPost(mission,
-        { canSubmitMission, hasJoined: adminHasJoined, today })), [adminHasJoined, canSubmitMission, missions, today]);
+        { canSubmitMission, hasJoined: canRecordMission, today })), [canRecordMission, canSubmitMission, missions, today]);
     const visiblePosts = useMemo(() => {
         if (!activeFilter) return sortCommunityPosts(posts);
         return sortCommunityPosts(posts.filter(post => post.author_id === activeFilter.participantId
@@ -187,13 +191,16 @@ export default function CommunityModal({ notice: sourceNotice = null, channel: i
     useEffect(() => { setActiveFilter(initialFilter); }, [initialFilter]);
     useEffect(() => {
         setSelectedMissionId(current => eligibleMissions.some(mission => mission.id === current)
-            ? current : categorySelectionTouchedRef.current ? '' : (eligibleMissions[0]?.id || ''));
-    }, [eligibleMissions]);
+            ? current : categorySelectionTouchedRef.current ? '' : (
+                eligibleMissions.find(mission => mission.id === initialMissionId)?.id
+                || (freeParticipation ? '' : eligibleMissions[0]?.id) || ''
+            ));
+    }, [eligibleMissions, freeParticipation, initialMissionId]);
     useEffect(() => {
         let active = true;
-        setAdminHasJoined(false);
-        if (notice.is_challenge) channelsApi.fetchChallengeAccess(notice.id, user.id)
-            .then(allowed => { if (active) setAdminHasJoined(allowed); }).catch(console.error);
+        setCanRecordMission(false);
+        if (notice.is_challenge) channelsApi.fetchChallengeAccess(notice, user.id)
+            .then(allowed => { if (active) setCanRecordMission(allowed); }).catch(console.error);
         return () => { active = false; };
     }, [notice.is_challenge, notice.id, user.id]);
     const refresh = async () => {
@@ -204,7 +211,7 @@ export default function CommunityModal({ notice: sourceNotice = null, channel: i
             if (!resolved) throw new Error('커뮤니티가 아직 열리지 않았거나 참여 권한이 없어요. 모집 상태와 프로그램 참여 내역을 확인해주세요.');
             const [postRows, submissionRows, candidates] = await Promise.all([
                 channelsApi.fetchPosts(resolved.id),
-                isOnlineChallenge ? missionApi.fetchSubmissions(notice.id, 'ONLINE') : [],
+                isOnlineChallenge ? missionApi.fetchSubmissions(notice.id, 'ONLINE', { freeParticipation }) : [],
                 channelsApi.fetchMentionCandidates(resolved),
             ]);
             setChannel(resolved);
@@ -280,15 +287,15 @@ export default function CommunityModal({ notice: sourceNotice = null, channel: i
     };
 
     const submitPost = async () => {
-        if (!canWrite || !content.trim() || submitting || submitLockRef.current || (isAnnouncement && !isAdmin) || (selectedMissionId && !eligibleMissions.some(mission => mission.id === selectedMissionId))) return;
+        if (!canWrite || (mustSelectMission && !selectedMissionId) || !content.trim() || submitting || submitLockRef.current || (isAnnouncement && !isAdmin) || (selectedMissionId && !eligibleMissions.some(mission => mission.id === selectedMissionId))) return;
         submitLockRef.current = true;
         setSubmitting(true);
         const uploaded = [];
         const submittedContent = content.trim();
         const submittedMissionId = selectedMissionId || null;
         try {
-            if (notice.is_challenge && (!isAdmin || submittedMissionId) && !await channelsApi.fetchChallengeAccess(notice.id, user.id)) {
-                setAdminHasJoined(false);
+            if (notice.is_challenge && (!isAdmin || submittedMissionId) && !await channelsApi.fetchChallengeAccess(notice, user.id)) {
+                setCanRecordMission(false);
                 throw new Error('챌린지 신청 확정자만 미션과 자유글을 작성할 수 있어요.');
             }
             for (const file of imageFiles) uploaded.push(await uploadImage(file));
@@ -335,7 +342,7 @@ export default function CommunityModal({ notice: sourceNotice = null, channel: i
             setImageFiles([]);
             setIsAnnouncement(false);
             setSelectedMissionId('');
-            if (submittedMissionId) onMissionCompleted?.();
+            if (submittedMissionId) onMissionCompleted?.(optimisticSubmission);
             void refresh();
         } catch (error) {
             console.error(error);
@@ -557,9 +564,8 @@ export default function CommunityModal({ notice: sourceNotice = null, channel: i
         </header>
         <main ref={feedRef} onWheel={() => { userMovedFeedRef.current = true; }} onTouchMove={() => { userMovedFeedRef.current = true; }} onPointerDown={() => { userMovedFeedRef.current = true; }} className="scrollbar-hide min-h-0 flex-1 overflow-y-auto overscroll-contain bg-[#F7EFE2]">
             <div className="space-y-4 p-4">
-                {isOnlineChallenge && !loading && !loadError && (adminHasJoined || ownSubmissions.length > 0) && <>
-                    <ChallengeProgressSummary notice={notice} submissions={ownSubmissions} onViewMessage={openSuccessMessage}/>
-                </>}
+                {isOnlineChallenge && !loading && !loadError && ownProgress.isSuccess && (canRecordMission || ownSubmissions.length > 0) &&
+                    <ChallengeProgressSummary compact notice={notice} submissions={ownSubmissions} onViewMessage={openSuccessMessage}/>}
                 {activeFilter && <section className="flex items-center gap-3 rounded-3xl border border-blue-100 bg-blue-50 px-4 py-3 shadow-sm">
                     <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-black text-tossGrey900">{activeFilter.participantName} · {activeFilter.missionTitle}</p>
@@ -568,21 +574,21 @@ export default function CommunityModal({ notice: sourceNotice = null, channel: i
                     {!activeFilter.locked && <button type="button" onClick={() => setActiveFilter(null)} className="shrink-0 rounded-xl bg-white px-3 py-2 text-[11px] font-black text-tossBlue shadow-sm">전체 글 보기</button>}
                 </section>}
                 {!activeFilter && <section className="rounded-[28px] border border-tossGrey100 bg-white px-5 pb-4 pt-5 shadow-[0_6px_24px_rgba(0,0,0,0.035)]">
-                    {!canWrite ? <div className="mb-4 rounded-2xl bg-amber-50 px-4 py-3 text-xs font-bold text-amber-700">{loadError ? '현재 이 커뮤니티에 접근할 수 없어요.' : channel?.status === 'SCHEDULED' ? '프로그램 모집이 시작되면 커뮤니티가 열려요.' : channel?.status === 'CLOSED' ? '종료된 커뮤니티입니다.' : isOnlineChallenge && !adminHasJoined ? '챌린지 신청 확정자만 미션과 자유글을 작성할 수 있어요.' : '참여 권한을 확인하고 있어요.'}</div> : <div className="mb-4">
+                    {!canWrite ? <div className="mb-4 rounded-2xl bg-amber-50 px-4 py-3 text-xs font-bold text-amber-700">{mustSelectMission && !withinMissionPeriod ? '챌린지 기간에 미션 인증글을 남길 수 있어요.' : loadError ? '현재 이 커뮤니티에 접근할 수 없어요.' : channel?.status === 'SCHEDULED' ? '프로그램 모집이 시작되면 커뮤니티가 열려요.' : channel?.status === 'CLOSED' ? '종료된 커뮤니티입니다.' : isOnlineChallenge && !canRecordMission ? '챌린지 신청 확정자만 미션과 자유글을 작성할 수 있어요.' : '참여 권한을 확인하고 있어요.'}</div> : <div className="mb-4">
                         {isAfterEnd && <div className="mb-3 rounded-2xl bg-amber-50 px-4 py-3 text-xs font-bold text-amber-700">{periodMessage}</div>}
                         {isOnlineChallenge && <div className="scrollbar-hide flex gap-2 overflow-x-auto" role="group" aria-label="글 종류 선택">
                             {eligibleMissions.map(mission => <button key={mission.id} type="button" aria-pressed={selectedMissionId === mission.id} onClick={() => { categorySelectionTouchedRef.current = true; setSelectedMissionId(mission.id); }} className={`shrink-0 whitespace-nowrap rounded-full border px-3 py-1.5 text-center text-xs font-extrabold leading-5 transition-colors ${selectedMissionId === mission.id ? 'border-[#CF3A27] bg-[#CF3A27] text-white' : 'border-[#E7D8C4] bg-[#FFFDF9] text-[#544B43] hover:border-[#CF3A27]'}`}>{mission.title}</button>)}
-                            <button type="button" aria-pressed={!selectedMissionId} onClick={() => { categorySelectionTouchedRef.current = true; setSelectedMissionId(''); }} className={`shrink-0 whitespace-nowrap rounded-full border px-3 py-1.5 text-center text-xs font-extrabold leading-5 transition-colors ${!selectedMissionId ? 'border-[#CF3A27] bg-[#CF3A27] text-white' : 'border-[#E7D8C4] bg-[#FFFDF9] text-[#544B43] hover:border-[#CF3A27]'}`}>자유 글</button>
+                            {!mustSelectMission && <button type="button" aria-pressed={!selectedMissionId} onClick={() => { categorySelectionTouchedRef.current = true; setSelectedMissionId(''); }} className={`shrink-0 whitespace-nowrap rounded-full border px-3 py-1.5 text-center text-xs font-extrabold leading-5 transition-colors ${!selectedMissionId ? 'border-[#CF3A27] bg-[#CF3A27] text-white' : 'border-[#E7D8C4] bg-[#FFFDF9] text-[#544B43] hover:border-[#CF3A27]'}`}>자유 글</button>}
                         </div>}
-                        {isOnlineChallenge && eligibleMissions.length === 0 && <p className="mt-2 text-xs font-semibold text-tossGrey500">{!adminHasJoined ? '관리자는 자유글과 공지를 작성할 수 있어요. 미션 참여는 프로그램 신청 후 가능해요.' : isBeforeStart ? '미션 인증은 챌린지 시작일부터 가능해요. 자유 글은 지금 남길 수 있어요.' : '지금 인증할 수 있는 미션이 없어요. 자유롭게 이야기를 남겨주세요.'}</p>}
+                        {isOnlineChallenge && eligibleMissions.length === 0 && <p className="mt-2 text-xs font-semibold text-tossGrey500">{!canRecordMission ? '관리자는 자유글과 공지를 작성할 수 있어요. 미션 참여는 프로그램 신청 후 가능해요.' : isBeforeStart ? '미션 인증은 챌린지 시작일부터 가능해요. 자유 글은 지금 남길 수 있어요.' : '지금 인증할 수 있는 미션이 없어요. 자유롭게 이야기를 남겨주세요.'}</p>}
                     </div>}
-                    <textarea value={content} onChange={event => setContent(event.target.value)} disabled={!canWrite} placeholder={canWrite ? selectedMissionId ? '오늘 미션은 어땠나요?' : '커뮤니티에 나누고 싶은 이야기를 자유롭게 남겨주세요!' : loadError ? '참여 권한을 확인해주세요' : '운영 중인 커뮤니티에서 작성할 수 있어요'} className="min-h-28 w-full resize-none bg-transparent text-sm leading-6 text-tossGrey900 outline-none placeholder:text-tossGrey400 disabled:text-tossGrey400" />
+                    <textarea value={content} onChange={event => setContent(event.target.value)} disabled={!canWrite} placeholder={canWrite ? selectedMissionId ? '오늘 미션은 어땠나요?' : mustSelectMission ? '인증할 미션을 선택해주세요.' : '커뮤니티에 나누고 싶은 이야기를 자유롭게 남겨주세요!' : loadError ? '참여 권한을 확인해주세요' : '운영 중인 커뮤니티에서 작성할 수 있어요'} className="min-h-28 w-full resize-none bg-transparent text-sm leading-6 text-tossGrey900 outline-none placeholder:text-tossGrey400 disabled:text-tossGrey400" />
                     {isAdmin && <label className="mt-1 inline-flex cursor-pointer items-center gap-2 rounded-xl px-1 py-2 text-xs font-extrabold text-[#544B43]"><input type="checkbox" checked={isAnnouncement} onChange={event => setIsAnnouncement(event.target.checked)} disabled={!canWrite} className="h-4 w-4 accent-[#CF3A27]"/>공지로 보내기</label>}
                     {imageFiles.length > 0 && <div className="mt-2 flex flex-wrap gap-2">{imageFiles.map((file, index) => <div key={`${file.name}-${index}`} className="flex max-w-full items-center gap-1 rounded-xl bg-tossGrey50 px-2 py-1.5 text-xs font-bold text-tossGrey700"><span className="max-w-40 truncate">{file.name}</span><button type="button" onClick={() => setImageFiles(files => files.filter((_, itemIndex) => itemIndex !== index))} aria-label={`${file.name} 제거`}><X size={14}/></button></div>)}</div>}
                     <div className="mt-3 flex items-center gap-2 border-t border-tossGrey100 pt-3">
                         <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={event => { const files = Array.from(event.target.files || []); setImageFiles(current => { if (current.length + files.length > 10) { alert('사진은 최대 10장까지 첨부할 수 있습니다.'); return current; } return [...current, ...files]; }); event.target.value = ''; }}/>
                         <button type="button" onClick={() => fileRef.current?.click()} disabled={!canWrite} className="flex items-center gap-1.5 rounded-xl bg-tossGrey50 px-3 py-2.5 text-xs font-extrabold text-tossGrey600 hover:bg-tossGrey100 disabled:opacity-40" title="사진 첨부"><Camera size={18}/><span>사진</span></button>
-                        <button onClick={submitPost} disabled={!canWrite || submitting || !content.trim()} className="ml-auto rounded-xl bg-[#CF3A27] px-5 py-2.5 text-xs font-black text-white shadow-sm transition-colors hover:bg-[#B93223] disabled:shadow-none disabled:opacity-40">{submitting ? '등록 중...' : '게시하기'}</button>
+                        <button onClick={submitPost} disabled={!canWrite || (mustSelectMission && !selectedMissionId) || submitting || !content.trim()} className="ml-auto rounded-xl bg-[#CF3A27] px-5 py-2.5 text-xs font-black text-white shadow-sm transition-colors hover:bg-[#B93223] disabled:shadow-none disabled:opacity-40">{submitting ? '등록 중...' : '게시하기'}</button>
                     </div>
                 </section>}
                 {loadError && <div role="alert" className="rounded-xl bg-red-50 p-4 text-sm text-red-700">{loadError}<button type="button" onClick={() => { setLoading(true); void refresh(); }} className="ml-3 underline">다시 시도</button></div>}
@@ -603,7 +609,7 @@ export default function CommunityModal({ notice: sourceNotice = null, channel: i
                             ? <div className="mt-3 rounded-2xl border border-blue-200 bg-blue-50 p-3"><label className="block text-xs font-bold text-blue-800">이 글의 미션 변경<select value={correctedMissionId} onChange={event => setCorrectedMissionId(event.target.value)} className="mt-2 w-full rounded-xl border border-blue-200 bg-white px-3 py-2.5 text-sm font-bold text-tossGrey800"><option value="">미션 없음</option>{missions.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}</select></label><div className="mt-3 flex justify-end gap-2"><button type="button" onClick={() => setCorrectingPostId(null)} disabled={savingMission} className="rounded-xl px-3 py-2 text-xs font-bold text-tossGrey600">취소</button><button type="button" onClick={() => saveHostMission(post)} disabled={savingMission || correctedMissionId === (post.submission?.mission_id || '')} className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-black text-white disabled:opacity-40">{savingMission ? '저장 중...' : '미션 저장'}</button></div></div>
                             : <button type="button" onClick={() => { setCorrectingPostId(post.id); setCorrectedMissionId(post.submission?.mission_id || ''); }} className="ml-2 mt-3 inline-flex items-center gap-1 rounded-full border border-[#DDD2C6] bg-white px-2 py-1 text-[10px] font-bold text-[#786F66] hover:border-[#B7A89A] hover:text-[#544B43] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#CF3A27]" aria-label="이 글의 미션 수정"><Pencil size={11}/>미션 수정</button>)}
                         {isEditing ? <div className="mt-3 rounded-2xl bg-tossGrey50 p-3 ring-1 ring-inset ring-tossGrey100 focus-within:ring-2 focus-within:ring-[#CF3A27]/25">
-                            {isOnlineChallenge && <div className="scrollbar-hide mb-3 flex gap-2 overflow-x-auto" role="group" aria-label="글 종류 수정">{editingMissionOptions.map(item => <button key={item.id} type="button" aria-pressed={editingMissionId === item.id} onClick={() => setEditingMissionId(item.id)} className={`shrink-0 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-extrabold leading-5 ${editingMissionId === item.id ? 'border-[#CF3A27] bg-[#CF3A27] text-white' : 'border-[#E7D8C4] bg-white text-[#544B43]'}`}>{item.title}</button>)}<button type="button" aria-pressed={!editingMissionId} onClick={() => setEditingMissionId('')} className={`shrink-0 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-extrabold leading-5 ${!editingMissionId ? 'border-[#CF3A27] bg-[#CF3A27] text-white' : 'border-[#E7D8C4] bg-white text-[#544B43]'}`}>자유 글</button></div>}
+                            {isOnlineChallenge && <div className="scrollbar-hide mb-3 flex gap-2 overflow-x-auto" role="group" aria-label="글 종류 수정">{editingMissionOptions.map(item => <button key={item.id} type="button" aria-pressed={editingMissionId === item.id} onClick={() => setEditingMissionId(item.id)} className={`shrink-0 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-extrabold leading-5 ${editingMissionId === item.id ? 'border-[#CF3A27] bg-[#CF3A27] text-white' : 'border-[#E7D8C4] bg-white text-[#544B43]'}`}>{item.title}</button>)}{!mustSelectMission && <button type="button" aria-pressed={!editingMissionId} onClick={() => setEditingMissionId('')} className={`shrink-0 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-extrabold leading-5 ${!editingMissionId ? 'border-[#CF3A27] bg-[#CF3A27] text-white' : 'border-[#E7D8C4] bg-white text-[#544B43]'}`}>자유 글</button>}</div>}
                             <textarea value={editingContent} onChange={event => setEditingContent(event.target.value)} placeholder={editingMissionId ? '오늘 미션은 어땠나요?' : '커뮤니티에 나누고 싶은 이야기를 자유롭게 남겨주세요!'} className="min-h-24 w-full resize-none bg-transparent text-sm leading-6 text-tossGrey900 outline-none" autoFocus/>
                             {media.some(item => !editingRemovedUrls.includes(item.media_url)) && <div className="mt-3 grid grid-cols-2 gap-2">{media.filter(item => !editingRemovedUrls.includes(item.media_url)).map((item, mediaIndex) => <div key={item.id} className="relative"><img src={item.media_url} alt={`현재 첨부된 사진 ${mediaIndex + 1}`} className="aspect-square w-full rounded-xl object-cover"/><button type="button" onClick={() => setEditingRemovedUrls(urls => [...urls, item.media_url])} disabled={savingEdit} className="absolute right-1 top-1 rounded-lg bg-white/95 p-1.5 text-red-600 shadow-sm" aria-label="사진 삭제"><X size={14}/></button></div>)}</div>}
                             {editingImageFiles.length > 0 && <div className="mt-3 flex flex-wrap gap-2">{editingImageFiles.map((file, index) => <div key={`${file.name}-${index}`} className="flex items-center gap-1 rounded-xl bg-white px-2 py-1.5 text-xs font-bold"><span className="max-w-36 truncate">{file.name}</span><button type="button" onClick={() => setEditingImageFiles(files => files.filter((_, itemIndex) => itemIndex !== index))} disabled={savingEdit} aria-label="선택한 사진 취소"><X size={14}/></button></div>)}</div>}

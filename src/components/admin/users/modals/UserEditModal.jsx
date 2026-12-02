@@ -11,6 +11,7 @@ import { getAccountRole, isAdminOrStaff, isMasterStaff, normalizeSchoolName } fr
 import useModalClose from '../../../../hooks/useModalClose';
 import { getTermsConsentStatus } from '../../../../utils/termsConsent';
 import { getGuardianAge, getGuardianCleanup } from '../../../../utils/guardianAge';
+import UserMergeModal from './UserMergeModal';
 
 const isAdministrator = isAdminOrStaff;
 
@@ -23,7 +24,8 @@ const getEditableGroup = (user) => {
 const UserEditModal = ({
     editingUser, setEditingUser,
     handleDeleteUser, handleRemoveAdminRole, handleResetPassword, handleApproveUser,
-    userStats, fetchData, setIsMergeModalOpen, setViewerImage, locations, adminUser
+    userStats, fetchData, setIsMergeModalOpen, accountMergeUsers, onAccountMerge,
+    setViewerImage, locations, adminUser
 }) => {
 
     const [editFormData, setEditFormData] = useState({
@@ -33,6 +35,7 @@ const UserEditModal = ({
     });
 
     const [activeTab, setActiveTab] = useState('INFO');
+    const [mergeSourceId, setMergeSourceId] = useState(null);
     const guardianAge = getGuardianAge(editFormData.birth);
     const guardianNotRequired = guardianAge !== null && guardianAge >= 14;
     const hasGuardianInfo = Boolean(editFormData.guardian_name || editFormData.guardian_phone || editFormData.guardian_relation);
@@ -290,7 +293,7 @@ const UserEditModal = ({
         && adminUser.id !== editingUser.id
         && ['admin', 'master'].includes(getAccountRole(editingUser));
 
-    return createPortal(
+    const userCard = createPortal(
         <div data-testid="user-card-overlay" onClick={handleBackdropClick} className="fixed inset-0 z-[250] bg-black/50 flex items-center justify-center p-3 sm:p-5">
             <div role="dialog" aria-modal="true" aria-label="이용자 카드" className="bg-white w-full max-w-lg rounded-[28px] shadow-xl overflow-hidden flex flex-col max-h-[92dvh]">
                 <div className="p-5 border-b border-gray-100 flex justify-between items-center bg-gray-50 shrink-0">
@@ -519,9 +522,14 @@ const UserEditModal = ({
                                 회원 승인 완료하기
                             </button>
                         )}
-                        {(editingUser.user_group === '게스트' || editingUser.preferences?.is_temporary) && (
+                        {(setIsMergeModalOpen || accountMergeUsers) &&
+                            (editingUser.user_group === '게스트' || editingUser.preferences?.is_temporary) && (
                             <button
-                                onClick={() => setIsMergeModalOpen(true)}
+                                type="button"
+                                onClick={() => {
+                                    if (setIsMergeModalOpen) setIsMergeModalOpen(true);
+                                    else setMergeSourceId(editingUser.id);
+                                }}
                                 className="w-full py-3 bg-amber-50 text-amber-600 border border-amber-200 rounded-xl font-bold hover:bg-amber-100 transition flex items-center justify-center gap-2 mb-3"
                             >
                                 <RefreshCw size={18} /> 계정 연결 확인 안내
@@ -579,6 +587,22 @@ const UserEditModal = ({
                     })()}
             </div>
         </div>, document.body
+    );
+
+    return (
+        <>
+            {userCard}
+            {accountMergeUsers && mergeSourceId === editingUser.id && (
+                <UserMergeModal
+                    isMergeModalOpen
+                    setIsMergeModalOpen={() => setMergeSourceId(null)}
+                    editingUser={editingUser}
+                    setEditingUser={setEditingUser}
+                    users={accountMergeUsers}
+                    fetchData={onAccountMerge || fetchData}
+                />
+            )}
+        </>
     );
 };
 

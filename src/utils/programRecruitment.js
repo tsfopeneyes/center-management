@@ -28,6 +28,10 @@ export const hasProgramDescription = (content) => Boolean(String(content || '')
 
 export const getRecruitmentStart = (program) => program?.recruitment_start_at ?? program?.guest_properties?.recruitment_start_at;
 
+export const isProgramClosed = program =>
+    ['COMPLETED', 'CANCELLED'].includes(program?.program_status)
+    || (program?.guest_properties?.is_ended ?? program?.is_ended) === true;
+
 export const getMissingProgramDetails = (program) => {
     const missing = [];
     const challengeFormat = program.challenge_format || 'OFFLINE';

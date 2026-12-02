@@ -7,6 +7,7 @@ import ZoneCards from './components/ZoneCards';
 import RealtimeActiveUsers from './components/RealtimeActiveUsers';
 import ZoneDetailModal from './components/ZoneDetailModal';
 import UserEditModal from '../users/modals/UserEditModal';
+import ProxyCheckinDialog from './modals/ProxyCheckinDialog';
 
 const AdminStatus = ({
     users = [],
@@ -27,6 +28,8 @@ const AdminStatus = ({
     surveyConfig
 }) => {
     const [selectedUserForModal, setSelectedUserForModal] = useState(null);
+    const [proxyCheckinOpen, setProxyCheckinOpen] = useState(false);
+    const [proxyCheckinMessage, setProxyCheckinMessage] = useState('');
 
     const {
         locationTab, setLocationTab,
@@ -57,7 +60,30 @@ const AdminStatus = ({
                 fetchData={fetchData}
                 isAlertEnabled={isAlertEnabled}
                 handleToggleAlert={handleToggleAlert}
+                onProxyCheckin={() => {
+                    setProxyCheckinMessage('');
+                    setProxyCheckinOpen(true);
+                }}
             />
+
+            <div role="status" className={proxyCheckinMessage ? 'rounded-xl bg-blue-50 px-4 py-3 text-sm font-semibold text-blue-900' : 'sr-only'}>
+                {proxyCheckinMessage}
+            </div>
+            {proxyCheckinOpen && (
+                <ProxyCheckinDialog
+                    users={users}
+                    locations={locations}
+                    locationGroups={locationGroups}
+                    suggestedLocations={locationTab === 'ALL' ? [] : filteredLocations}
+                    currentLocations={currentLocations}
+                    onClose={() => setProxyCheckinOpen(false)}
+                    onSaved={(message) => {
+                        setProxyCheckinMessage(message);
+                        setProxyCheckinOpen(false);
+                        fetchData();
+                    }}
+                />
+            )}
 
             <ZoneCards
                 locationTab={locationTab}
@@ -92,6 +118,7 @@ const AdminStatus = ({
                 <UserEditModal
                     editingUser={selectedUserForModal}
                     setEditingUser={setSelectedUserForModal}
+                    accountMergeUsers={users}
                     fetchData={fetchData}
                     locations={locations}
                 />

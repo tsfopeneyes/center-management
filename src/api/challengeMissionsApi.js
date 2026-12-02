@@ -1,3 +1,4 @@
+import { fetchAllPages } from '../utils/fetchAllPages';
 import { supabase } from '../supabaseClient';
 
 const tableFor = format => format === 'ONLINE'
@@ -92,7 +93,20 @@ export const challengeMissionsApi = {
         if (inactiveError) throw inactiveError;
     },
 
-    async fetchSubmissions(challengeId, format = 'OFFLINE') {
+    async fetchFreeChallengeRoster(noticeId) {
+        const rows = await fetchAllPages(() => supabase.from('free_challenge_roster')
+            .select('user_id,name,participant_count').eq('notice_id', noticeId)
+            .order('user_id'));
+        return {
+            count: Number(rows[0]?.participant_count || 0),
+            participants: rows.filter(row => row.user_id)
+                .map(row => ({ user_id: row.user_id, status: 'JOIN', users: { id: row.user_id, name: row.name } })),
+        };
+    },
+
+    async fetchSubmissions(challengeId, format = 'OFFLINE', { freeParticipation = false } = {}) {
+        if (freeParticipation) return fetchAllPages(() => supabase.from('free_challenge_certifications')
+            .select('*').eq('challenge_id', challengeId).order('id'));
         const table = format === 'ONLINE' ? 'online_challenge_submissions' : 'offline_challenge_submissions';
         const { data, error } = await supabase.from(table).select('*').eq('challenge_id', challengeId);
         if (error) throw error;

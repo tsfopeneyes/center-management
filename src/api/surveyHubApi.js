@@ -118,8 +118,8 @@ export const surveyHubApi = {
         checked(await supabase.from('survey_links').update({ enabled: false }).eq('notice_id', noticeId).eq('event', 'PROGRAM').eq('enabled', true));
         const existingLink = checked(await supabase.from('survey_links').select('id').eq('notice_id', noticeId).eq('event', 'PROGRAM').eq('form_id', targetFormId).order('created_at', { ascending: false }).limit(1).maybeSingle());
         const link = existingLink
-            ? checked(await supabase.from('survey_links').update({ version_id: version.id, enabled: true, frequency: 'ONCE', audience: 'ATTENDED', timing: 'AFTER_END', opens_at: null, closes_at: null }).eq('id', existingLink.id).select().single())
-            : await this.connect({ form_id: targetFormId, version_id: version.id, event: 'PROGRAM', center_code: null, notice_id: noticeId, frequency: 'ONCE', audience: 'ATTENDED', timing: 'AFTER_END' });
+            ? checked(await supabase.from('survey_links').update({ version_id: version.id, enabled: true, frequency: 'ONCE', audience: 'JOINED', timing: 'AFTER_END', opens_at: null, closes_at: null }).eq('id', existingLink.id).select().single())
+            : await this.connect({ form_id: targetFormId, version_id: version.id, event: 'PROGRAM', center_code: null, notice_id: noticeId, frequency: 'ONCE', audience: 'JOINED', timing: 'AFTER_END' });
         return { form_id: targetFormId, version_id: version.id, link_id: link.id };
     },
     async deleteForm(id) {

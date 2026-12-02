@@ -1,0 +1,42 @@
+.connection-loading {
+    position: fixed;
+    inset: 0;
+    display: grid;
+    align-content: center;
+    background-color: #F7EFE2;
+}
+
+.connection-runners {
+    position: relative;
+    width: 100%;
+    height: clamp(84px, 37vw, 134px);
+    overflow: hidden;
+}
+
+.connection-runners canvas {
+    position: absolute;
+    inset: 0 auto auto 0;
+    height: 100%;
+    width: auto;
+    visibility: hidden;
+}
+
+.connection-runners__originals {
+    display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .connection-runners--animated canvas { visibility: visible; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .connection-runners__originals {
+        height: 100%;
+        display: grid;
+        place-items: center;
+    }
+    .connection-runners__originals img {
+        height: 86%;
+        width: auto;
+    }
+}

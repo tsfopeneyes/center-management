@@ -121,7 +121,7 @@ const PostSettings = ({ formData, updateField, mode, noticeId }) => {
                                 {plan.timing==='NOW'&&<div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[11px] font-bold text-red-600">저장하면 선택한 대상에게 즉시 발송되며 되돌릴 수 없습니다.</div>}
                             </div>;
                         })}
-                        <p className="text-[11px] font-semibold text-gray-500">관심 알림 신청자의 모집 시작 알림은 이 설정과 별개로 항상 한 번 발송됩니다. 같은 발송 계획 안에서는 이용자별 중복을 제거합니다.</p>
+                        <p className="text-[11px] font-semibold text-gray-500">등록과 동시에 모집이 열리면 두 푸시의 대상이 겹치는 이용자에게 한 번만 발송합니다. 모집 시작을 예약하면 두 푸시는 각각 선택한 시점에 발송합니다.</p>
                         {formData.guest_properties?.recruitment_push_result && (
                             <div className="flex flex-col gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between">
                                 <span className="text-xs font-bold text-emerald-700">발송 결과: 대상 {formData.guest_properties.recruitment_push_result.target_count || 0}명 · 성공 {formData.guest_properties.recruitment_push_result.success_count || 0}기기 · 실패 {formData.guest_properties.recruitment_push_result.failure_count || 0}기기</span>

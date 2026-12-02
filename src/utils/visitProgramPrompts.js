@@ -1,9 +1,15 @@
 import { supabase } from '../supabaseClient';
 import { resolveSurveyCenterCode } from './surveyAssignments';
+import { contentIdFromPublicLink, loadPublicContentPost } from './publicContentPosts';
 
 const table = 'visit_program_prompts';
 const fields = 'center_code,title,description,url,show_at,enabled,program_id,show_to_applicants';
 const activeApplicationStatuses = ['JOIN', 'WAITLIST'];
+const publicProgramOrigin = 'https://app.schoolchurchimpact.org';
+
+export function publicProgramPromptUrl(programId) {
+    return /^\d+$/.test(String(programId)) ? `${publicProgramOrigin}/p/${programId}` : '';
+}
 
 export function normalizeProgramPromptUrl(value) {
     const input = String(value || '').trim();
@@ -20,7 +26,7 @@ export function programIdFromPublicLink(url) {
     const normalized = normalizeProgramPromptUrl(url);
     if (!normalized) return null;
     const parsed = new URL(normalized);
-    if (parsed.origin !== 'https://app.schoolchurchimpact.org' && parsed.origin !== globalThis.location?.origin) return null;
+    if (parsed.origin !== publicProgramOrigin && parsed.origin !== globalThis.location?.origin) return null;
     return parsed.pathname.match(/^\/p\/(\d+)\/?$/)?.[1] ?? null;
 }
 
@@ -68,11 +74,28 @@ export async function loadVisitProgramPrompt({ event, locationName, userId, veri
     if (error) throw error;
     const url = normalizeProgramPromptUrl(data?.url);
     if (!data || !url) return null;
+    const contentId = contentIdFromPublicLink(url);
+    if (contentId) {
+        const post = await loadPublicContentPost(contentId, signal);
+        if (!post) return null;
+        return { ...data, url, destinationType: 'content', thumbnail: normalizeProgramPromptUrl(post.image_url) };
+    }
     if (data.show_to_applicants === false) {
         if (!data.program_id || verifiedProfileId !== userId) return null;
         if (await hasActiveApplication(data.program_id, userId, signal)) return null;
     }
     return { ...data, url };
+}
+
+export async function loadVisitProgramThumbnail(prompt, signal) {
+    const linkedId = programIdFromPublicLink(prompt.url);
+    if (!linkedId || linkedId !== String(prompt.program_id)) return null;
+
+    const readImage = tableName => supabase.from(tableName).select('image_url,images')
+        .eq('id', linkedId).abortSignal(signal).maybeSingle();
+    const notice = await readImage('notices');
+    const { data } = notice.data ? notice : await readImage('program_calendar_previews');
+    return normalizeProgramPromptUrl(data?.image_url) || normalizeProgramPromptUrl(data?.images?.[0]);
 }
 
 const memory = new Map();

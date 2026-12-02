@@ -102,6 +102,61 @@ const settlePointsWithoutInvalidatingVisit = async ({ userId, event = null, admi
     }
 };
 
+export const recordProxyCheckin = async ({ userId, locationId, checkInTime, requestId }) => {
+    const columns = 'id,type,created_at,location_id,proxy_checkin_admin_id';
+    const before = await getTodayVisitState(userId);
+    let event;
+    if (!['ACTIVE', 'AUTO_CHECKED_OUT'].includes(before.status)) {
+        try {
+            const rows = await requestSupabaseRest(`logs?select=${columns}`, {
+                method: 'POST',
+                requireAuth: true,
+                headers: { 'Content-Type': 'application/json', Prefer: 'return=representation' },
+                body: JSON.stringify({
+                    user_id: userId,
+                    location_id: locationId,
+                    type: 'CHECKIN',
+                    proxy_checkin_request_id: requestId,
+                    created_at: checkInTime ?? null,
+                }),
+            });
+            event = rows?.[0];
+        } catch (error) {
+            if (error.status === 401 || error.status === 403) {
+                throw new Error('대리 체크인 권한을 확인해 주세요.');
+            }
+            const saved = await findProxyCheckin(requestId, columns);
+            if (saved) event = saved;
+            else {
+                const state = await getTodayVisitState(userId);
+                if (['ACTIVE', 'AUTO_CHECKED_OUT'].includes(state.status)) {
+                    return { outcome: 'ALREADY_ACTIVE', state };
+                }
+                if (error.status === 409 || error.status === 400) {
+                    throw new Error('입실 시간과 장소를 다시 확인해 주세요. 오늘의 마지막 퇴실 이후부터 현재까지만 등록할 수 있습니다.');
+                }
+                throw new Error('저장 여부를 확인하지 못했어요. 잠시 후 같은 항목으로 다시 시도해 주세요.');
+            }
+        }
+    } else {
+        event = await findProxyCheckin(requestId, columns);
+        if (!event) return { outcome: 'ALREADY_ACTIVE', state: before };
+    }
+    if (!event) throw new Error('체크인 결과를 확인하지 못했습니다. 다시 시도해 주세요.');
+    const pointSettlement = await settlePointsWithoutInvalidatingVisit({
+        userId, event, adminId: event.proxy_checkin_admin_id,
+    });
+    return { outcome: 'CREATED', event, pointSettlement };
+};
+
+const findProxyCheckin = async (requestId, columns) => {
+    const rows = await requestSupabaseRest(
+        `logs?select=${columns}&proxy_checkin_request_id=eq.${encodeURIComponent(requestId)}`,
+        { requireAuth: true },
+    );
+    return rows?.[0];
+};
+
 /**
  * Writes at most one visit event for the requested state transition.
  * Mutating requests are intentionally never retried blindly: a timeout can

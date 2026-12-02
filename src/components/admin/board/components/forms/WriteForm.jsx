@@ -1,4 +1,5 @@
 import { getProgramButtons } from '../../../../../features/programs/programButtons';
+import { isFreeParticipationChallenge, singleCompletionMission } from '../../../../../utils/challengeParticipation';
 import React, { useState, useEffect, useCallback } from 'react';
 import PropTypes from 'prop-types';
 import { supabase } from '../../../../../supabaseClient';
@@ -108,7 +109,12 @@ const WriteForm = ({ mode, editNoticeId, existingNotice, initialNotice, onSave, 
                 return;
             }
         }
+        const freeParticipation = isFreeParticipationChallenge(formData);
         if (mode === CATEGORIES.PROGRAM && formData.is_challenge) {
+            if (freeParticipation && !formData.community_enabled) {
+                alert('자유 참여형은 커뮤니티가 필요해요.');
+                return;
+            }
             const missions = Array.isArray(formData.challenge_missions) ? formData.challenge_missions : [];
             if (formData.challenge_format === 'ONLINE' && !formData.community_enabled && missions.length > 0) {
                 alert('온라인 미션을 운영하려면 챌린지 커뮤니티를 사용해주세요.');
@@ -122,7 +128,7 @@ const WriteForm = ({ mode, editNoticeId, existingNotice, initialNotice, onSave, 
                 alert('모든 미션의 이름을 입력해주세요.');
                 return;
             }
-            if (formData.challenge_format === 'ONLINE' && missions.some(mission => mission.schedule_type === 'FIXED_DATE' && !mission.fixed_date)) {
+            if (!freeParticipation && formData.challenge_format === 'ONLINE' && missions.some(mission => mission.schedule_type === 'FIXED_DATE' && !mission.fixed_date)) {
                 alert('날짜 지정 미션의 수행 날짜를 선택해주세요.');
                 return;
             }
@@ -236,7 +242,7 @@ const WriteForm = ({ mode, editNoticeId, existingNotice, initialNotice, onSave, 
                 send_push: mode === CATEGORIES.PROGRAM ? false : formData.send_push === true,
                 images: uploadedUrls,
                 image_url: uploadedUrls.length > 0 ? uploadedUrls[0] : null,
-                is_recruiting: formData.is_recruiting,
+                is_recruiting: !freeParticipation && formData.is_recruiting,
                 // 기존 모집 일시는 DB에서 삭제가 금지되어 있다. 회차별 신청으로
                 // 전환해 화면에서 사용하지 않더라도 저장된 값은 그대로 보존한다.
                 recruitment_deadline: formData.recruitment_deadline
@@ -304,9 +310,12 @@ const WriteForm = ({ mode, editNoticeId, existingNotice, initialNotice, onSave, 
                 const configuredHosts = (formData.hosts || []).filter(h => h && h.host_id);
                 noticeData.guest_properties = {
                     ...gp,
+                    challenge_participation: freeParticipation ? 'OPEN' : undefined,
                     show_application_count: formData.show_application_count !== false,
                     schedule_mode: formData.is_challenge ? 'SINGLE' : (formData.schedule_mode || 'SINGLE'),
                     application_scope: resolveProgramApplicationScope(formData),
+                    linked_challenge_id: resolveProgramApplicationScope(formData) === 'PROGRAM'
+                        ? gp.linked_challenge_id || undefined : undefined,
                     // New writes keep open programs application-free. The legacy
                     // value remains readable on old records during migration.
                     open_participation_mode: 'NONE',
@@ -334,12 +343,12 @@ const WriteForm = ({ mode, editNoticeId, existingNotice, initialNotice, onSave, 
                     challenge_has_time: challengeHasTime,
                     community_channel_id: noticeData.community_enabled ? (formData.community_channel_id || '') : '',
                     community_expected_channel_id: formData._initial_community_channel_id || '',
-                    challenge_reward_criterion: formData.is_challenge
+                    challenge_reward_criterion: freeParticipation ? undefined : formData.is_challenge
                         ? (['FIRST_MISSION', 'COUNT', 'PERCENT', 'ALL'].includes(formData.challenge_reward_criterion)
                             ? formData.challenge_reward_criterion : 'ALL') : 'ALL',
-                    challenge_reward_percent: formData.is_challenge
+                    challenge_reward_percent: freeParticipation ? undefined : formData.is_challenge
                         ? Math.min(100, Math.max(1, Math.trunc(Number(formData.challenge_reward_percent) || 100))) : 100,
-                    challenge_reward_count: Math.max(1, Math.trunc(Number(formData.challenge_reward_count) || 1)),
+                    challenge_reward_count: freeParticipation ? undefined : Math.max(1, Math.trunc(Number(formData.challenge_reward_count) || 1)),
                     program_buttons: getProgramButtons(formData),
                     enable_post_program_button: false,
                     post_program_button_trigger: formData.post_program_button_trigger || 'start_time',
@@ -394,7 +403,9 @@ const WriteForm = ({ mode, editNoticeId, existingNotice, initialNotice, onSave, 
                     expectedFormRevision: editNoticeId
                         ? existingNotice?.application_form_revision : null,
                     survey: surveyToSave,
-                    missions: formData.is_challenge ? (formData.challenge_missions || []) : null,
+                    missions: formData.is_challenge ? (formData.challenge_missions || []).map(
+                        mission => freeParticipation ? singleCompletionMission(mission) : mission
+                    ) : null,
                 });
             } else {
                 savedNotice = editNoticeId
@@ -465,6 +476,7 @@ const WriteForm = ({ mode, editNoticeId, existingNotice, initialNotice, onSave, 
                     <>
                         {imageUploadSection}
                         <ProgramInfoSection formData={formData} updateField={updateField} flat={flat}
+                            noticeId={editNoticeId} savedChallengeId={existingNotice?.guest_properties?.linked_challenge_id}
                             publishingSettings={<>
                                 <PostSettings formData={formData} updateField={updateField} mode={mode} noticeId={editNoticeId} />
                                 <PollBuilder formData={formData} updateField={updateField} />

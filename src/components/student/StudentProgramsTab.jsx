@@ -45,7 +45,7 @@ const StudentProgramsTab = ({
         fetchFeedback();
     }, []);
 
-    // History: attended & ENDED programs only
+    // History: completed applications for ended programs, regardless of attendance.
     const historyPrograms = (allPrograms || []).filter(n => {
         const isJoined = responses?.[n.id] === 'JOIN' || responseDetails?.[n.id]?.status === 'JOIN';
         if (!isJoined) return false;

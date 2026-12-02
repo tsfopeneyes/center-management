@@ -1,12 +1,15 @@
+import BalancedProgramHostRows from '../components/common/BalancedProgramHostRows';
 import React, { useState, useEffect, useRef } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { supabase } from '../supabaseClient';
+import { programFeedbackLoginPath } from '../utils/programFeedbackReminder';
 import { feedbackApi } from '../api/feedbackApi';
 import { noticesApi } from '../api/noticesApi';
 import { trackNoticeView } from '../utils/noticeViewTracking';
 import { Calendar, User, ArrowLeft, Share, AlertCircle, MapPin, Users, Smartphone, School, CheckCircle2, X, Download, Copy, Sparkles } from 'lucide-react';
 import { QRCodeCanvas } from 'qrcode.react';
 import NoticeCarousel from '../components/student/components/NoticeCarousel';
+import OnlineChallengeMissionList from '../components/student/components/OnlineChallengeMissionList';
 import ParticipantModal from '../components/admin/board/components/modals/ParticipantModal';
 import ProgramFeedbackModal from '../components/student/modals/ProgramFeedbackModal';
 import LinkPreview from '../components/common/LinkPreview';
@@ -26,6 +29,7 @@ import SignUpForm from '../components/auth/SignUpForm';
 import { programSessionsApi } from '../api/programSessionsApi';
 import { programApplicationsApi } from '../api/programApplicationsApi';
 import { guestProgramRegistrationApi } from '../api/guestProgramRegistrationApi';
+import { getOnlineChallengeMissionPeriod, isFreeParticipationChallenge } from '../utils/challengeParticipation';
 import { communityChannelsApi } from '../api/communityChannelsApi';
 import { buildGuestRegistrationRequest } from '../features/programs/application/guestRegistrationRequest';
 import { usesDailySessionRsvp, getDailySessionRegistrationBlockReason, formatDailySessionSchedule, getDailySessionHosts, getDailySessionValues, isRecurringProgram, shouldShowApplicationCount } from '../utils/dailyProgramSessions';
@@ -38,6 +42,9 @@ const isInternalAccount = isAdminOrStaff;
 
 const isProgramEnded = (program) => {
     if (!program) return false;
+    if (program.is_challenge && program.challenge_format === 'ONLINE') {
+        return getOnlineChallengeMissionPeriod(program).status === 'ENDED';
+    }
     if (program.program_status === 'COMPLETED') return true;
     if ((program.guest_properties?.is_ended ?? program.is_ended) === true) return true;
     if (isRecurringProgram(program)) {
@@ -81,8 +88,12 @@ const getProgramRegistrationBlockReason = (program, now = Date.now()) => usesDai
 
 const PublicProgramDetail = () => {
     const { id } = useParams();
+    const [searchParams] = useSearchParams();
+    const showPublicView = searchParams.get('view') === 'public';
+    const fromFeedbackReminder = searchParams.get('feedback') === '1';
     const recruitmentNow = useCurrentTime();
     const navigate = useNavigate();
+    const goToStudentHome = () => navigate('/student?preview=1', { replace: true });
     const [notice, setNotice] = useState(null);
     const [loading, setLoading] = useState(true);
     const [timeLeft, setTimeLeft] = useState('');
@@ -120,10 +131,19 @@ const PublicProgramDetail = () => {
     const [showParticipantModal, setShowParticipantModal] = useState(false);
     const [isShareModalOpen, setIsShareModalOpen] = useState(false);
     const [showFeedbackModal, setShowFeedbackModal] = useState(false);
+    const isInternalViewer = isInternalAccount(loggedInUser);
+    const openedFeedbackReminder = React.useRef(null);
+    const feedbackEligible = Boolean(notice && loggedInUser && isRegistered && applicationStatus === 'JOIN'
+        && isProgramEnded(notice) && (notice.enable_feedback === true || notice.guest_properties?.enable_feedback === true));
+    useEffect(() => {
+        if (!fromFeedbackReminder) { openedFeedbackReminder.current = null; return; }
+        if (viewerReadyFor !== id || String(notice?.id) !== String(id) || isInternalViewer || !feedbackEligible || openedFeedbackReminder.current === id) return;
+        openedFeedbackReminder.current = id;
+        setShowFeedbackModal(true);
+    }, [id, notice?.id, viewerReadyFor, isInternalViewer, feedbackEligible, fromFeedbackReminder]);
     const [selectedSessionId, setSelectedSessionId] = useState(null);
     const [hasReviewed, setHasReviewed] = useState(false);
     const qrCanvasRef = useRef(null);
-    const isInternalViewer = isInternalAccount(loggedInUser);
     const hasStudentDashboard = Boolean(loggedInUser && loggedInUser.user_group !== '게스트');
     const programRegistrationBlockReason = getProgramRegistrationBlockReason(notice, recruitmentNow);
     const isProgramRegistrationOpen = !programRegistrationBlockReason;
@@ -139,10 +159,10 @@ const PublicProgramDetail = () => {
     };
 
     useEffect(() => {
-        if (!isInternalViewer || !notice?.id) return;
+        if (showPublicView || !isInternalViewer || !notice?.id) return;
         localStorage.removeItem('pendingProgramJoin');
         navigate(`/admin?noticeId=${notice.id}`, { replace: true });
-    }, [isInternalViewer, notice?.id, navigate]);
+    }, [showPublicView, isInternalViewer, notice?.id, navigate]);
 
     const readProgramWithToday = async () => {
         const data = await readNoticeWithPreview(id);
@@ -528,9 +548,8 @@ const PublicProgramDetail = () => {
             setLoggedInUser(user);
             setViewerReadyFor(id);
             if (user) {
-                setLoggedInUser(user);
-
                 const program = await readProgramWithToday();
+                if (!program) return;
                 const daily = usesDailySessionRsvp(program);
                 const selectedSession = program.open_sessions?.find(item => item.id === selectedSessionId) || program.today_session;
                 const responseQuery = daily && selectedSession
@@ -549,9 +568,9 @@ const PublicProgramDetail = () => {
                     setIsRegistered(false);
                 }
             }
-            fetchNotice();
         };
-        checkExistingLogin();
+        void checkExistingLogin().catch(error => console.error('Error checking program viewer:', error));
+        void fetchNotice();
     }, [id]);
 
     const fetchNotice = async () => {
@@ -731,20 +750,21 @@ const PublicProgramDetail = () => {
 
     if (loading) {
         return (
-            <div className="min-h-screen bg-gray-50 flex items-center justify-center">
+            <div role="status" className="min-h-screen bg-gray-50 flex flex-col items-center justify-center gap-4 px-6 text-center">
                 <div className="w-12 h-12 border-4 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
+                <p className="text-sm font-semibold text-gray-600">프로그램을 불러오는 중입니다.</p>
             </div>
         );
     }
 
     if (notice === false) {
         return (
-            <div className="min-h-screen bg-gray-50 flex flex-col items-center justify-center p-6 text-center">
+            <div data-program-link-ready className="min-h-screen bg-gray-50 flex flex-col items-center justify-center p-6 text-center">
                 <AlertCircle size={48} className="text-gray-400 mb-4" />
                 <h1 className="text-2xl font-bold text-gray-800 mb-2">프로그램을 찾을 수 없습니다.</h1>
                 <p className="text-gray-500 mb-6">삭제되었거나 주소가 잘못되었습니다.</p>
-                <button onClick={() => navigate('/')} className="bg-blue-600 text-white px-6 py-3 rounded-xl font-bold">
-                    메인홈으로 가기
+                <button type="button" onClick={goToStudentHome} className="bg-blue-600 text-white px-6 py-3 rounded-xl font-bold">
+                    학생용 홈으로 가기
                 </button>
             </div>
         );
@@ -752,9 +772,9 @@ const PublicProgramDetail = () => {
 
     if (!notice) return null;
     if (!getRecruitment(notice, recruitmentNow).canViewDetails) return (
-        <main className="min-h-screen bg-slate-50 px-5 py-12">
+        <main data-program-link-ready className="min-h-screen bg-slate-50 px-5 py-12">
             <div className="mx-auto max-w-md rounded-3xl bg-white shadow-sm">
-                <button onClick={() => navigate('/')} className="p-4 text-sm font-bold text-blue-600">← 돌아가기</button>
+                <button type="button" onClick={goToStudentHome} className="p-4 text-sm font-bold text-blue-600">← 돌아가기</button>
                 <ProgramAvailabilityNotice program={notice} now={recruitmentNow} />
             </div>
         </main>
@@ -798,17 +818,22 @@ const PublicProgramDetail = () => {
             notice.program_start_date,
             notice.program_end_date
         );
-    const isFeedbackEnabled = notice.enable_feedback === true || notice.guest_properties?.enable_feedback === true;
+    const freeParticipation = isFreeParticipationChallenge(notice);
     const hasConfirmedApplication = Boolean(loggedInUser && isRegistered && applicationStatus === 'JOIN');
-    const canLeaveFeedback = Boolean(hasConfirmedApplication && isProgramEnded(notice) && isFeedbackEnabled);
+    const isUnlistedFreeChallenge = freeParticipation && notice.is_private;
+    const canOpenCommunity = notice.community_enabled
+        && ((freeParticipation && !isUnlistedFreeChallenge) || isInternalViewer || hasConfirmedApplication);
+    const needsNoApplication = !notice.is_recruiting && !usesDailySessionRsvp(notice);
+    const showCommunityButton = canOpenCommunity || (isUnlistedFreeChallenge && needsNoApplication);
+    const canLeaveFeedback = feedbackEligible;
 
     return (
-        <div className="w-full md:max-w-lg mx-auto min-h-screen bg-white relative pb-48 shadow-2xl">
+        <div data-program-link-ready className="w-full md:max-w-lg mx-auto min-h-screen bg-white relative pb-48 shadow-2xl">
             {/* Header */}
             <div className="h-14 px-4 border-b border-gray-100 flex items-center justify-between bg-white sticky top-0 z-50">
                 <div className="flex items-center gap-3">
-                    <button onClick={() => navigate('/')} className="-ml-2 p-2 hover:bg-gray-50 rounded-full transition">
-                        <ArrowLeft size={24} className="text-gray-900" />
+                    <button type="button" onClick={goToStudentHome} aria-label="학생용 홈으로 돌아가기" className="-ml-2 p-2 hover:bg-gray-50 rounded-full transition">
+                        <ArrowLeft size={24} className="text-gray-900" aria-hidden="true" />
                     </button>
                     <div className="font-bold text-sm text-gray-900">프로그램 정보</div>
                 </div>
@@ -827,8 +852,19 @@ const PublicProgramDetail = () => {
                     <NoticeCarousel allImages={allImages} />
                 </div>
 
+                {fromFeedbackReminder && viewerReadyFor === id && !loggedInUser && <div className="mb-4 rounded-2xl bg-[#fff3f0] p-4 text-sm text-gray-800">
+                    <p>프로그램을 신청한 계정으로 로그인하면 피드백을 남길 수 있어요.</p>
+                    <button type="button" className="mt-3 min-h-10 rounded-xl bg-[#CF3A27] px-4 font-bold text-white" onClick={() => navigate(programFeedbackLoginPath(id))}>로그인하고 피드백 작성</button>
+                </div>}
                 <div className="mb-3"><RecruitmentBadge program={notice} now={recruitmentNow} /></div>
-                <h1 className="text-2xl font-bold text-gray-900 leading-tight mb-4">{notice.title}</h1>
+                <div className="mb-4">
+                    <h1 className="text-2xl font-bold text-gray-900 leading-tight">{notice.title}</h1>
+                    {notice.category === 'PROGRAM' && notice.short_description?.trim() && (
+                        <p className="mt-2 whitespace-pre-wrap break-words text-sm font-medium leading-6 text-tossGrey600">
+                            {notice.short_description.trim()}
+                        </p>
+                    )}
+                </div>
                 
                 {notice.category === 'PROGRAM' && (
                     <div className="bg-[#f8fafc] rounded-2xl p-5 space-y-4 mb-6">
@@ -928,18 +964,7 @@ const PublicProgramDetail = () => {
                         </div>
                         
                         {notice.challenge_format === 'ONLINE' ? (
-                            <div className="space-y-3">
-                                {(notice.challenge_missions || []).map(mission => (
-                                    <div key={mission.id} className="rounded-2xl bg-gray-50 px-5 py-5 transition-colors hover:bg-gray-100">
-                                        <h4 className="text-[15px] font-extrabold tracking-[-0.01em] text-gray-900">{mission.title}</h4>
-                                        {mission.description && (
-                                            <p className="mt-2 whitespace-pre-wrap text-[13px] font-medium leading-5 text-gray-600">
-                                                {mission.description}
-                                            </p>
-                                        )}
-                                    </div>
-                                ))}
-                            </div>
+                            <OnlineChallengeMissionList key={notice.id} missions={notice.challenge_missions || []} plain />
                         ) : (
                             <div className="bg-white border border-gray-200 rounded-2xl p-5 shadow-[0_4px_20px_rgba(0,0,0,0.015)]">
                                 <div className="flex items-center justify-around gap-2">
@@ -1047,47 +1072,16 @@ const PublicProgramDetail = () => {
                             </div>
                         ))}
 
-                        {/* Hosts without one-liners: grouped together in one card */}
-                        {(() => {
-                            const noOneLinerHosts = hostUsers.filter(h => !h.one_liner || h.one_liner.trim() === '');
-                            if (noOneLinerHosts.length === 0) return null;
-
-                            const count = noOneLinerHosts.length;
-                            let avatarSize = "w-10 h-10";
-                            let nameSize = "text-xs";
-                            let iconSize = 16;
-
-                            if (count >= 7) {
-                                avatarSize = "w-7 h-7";
-                                nameSize = "text-[10px]";
-                                iconSize = 12;
-                            } else if (count === 6) {
-                                avatarSize = "w-8 h-8";
-                                nameSize = "text-[11px]";
-                                iconSize = 14;
-                            } else if (count <= 3) {
-                                avatarSize = "w-12 h-12";
-                                nameSize = "text-sm";
-                                iconSize = 20;
-                            }
-
-                            return (
-                                <div className="flex flex-row items-center justify-center gap-2 sm:gap-4 bg-slate-50/85 border border-gray-100 rounded-2xl p-5 shadow-[0px_1px_3px_rgba(0,0,0,0.03)] w-full">
-                                    {noOneLinerHosts.map(host => (
-                                        <div key={host.id} className="flex flex-col items-center gap-1 text-center min-w-0 flex-1">
-                                            <div className={`${avatarSize} rounded-full overflow-hidden bg-blue-50 border border-gray-100 flex items-center justify-center shrink-0`}>
-                                                {host.profile_image_url ? (
-                                                    <img src={host.profile_image_url} alt="" className="w-full h-full object-cover" />
-                                                ) : (
-                                                    <User size={iconSize} className="text-blue-500" />
-                                                )}
-                                            </div>
-                                            <span className={`font-extrabold text-gray-900 ${nameSize} truncate w-full`}>{host.name}</span>
-                                        </div>
-                                    ))}
+                        <BalancedProgramHostRows
+                            hosts={hostUsers.filter(h => !h.one_liner || h.one_liner.trim() === '')}
+                            className="bg-slate-50/85 border border-gray-100 rounded-2xl shadow-[0px_1px_3px_rgba(0,0,0,0.03)]"
+                            nameClassName="text-gray-900"
+                            renderAvatar={(host, size, iconSize) => (
+                                <div className={size + " rounded-full overflow-hidden bg-blue-50 border border-gray-100 flex items-center justify-center shrink-0"}>
+                                    {host.profile_image_url ? <img src={host.profile_image_url} alt="" className="h-full w-full object-cover" /> : <User size={iconSize} className="text-blue-500" />}
                                 </div>
-                            );
-                        })()}
+                            )}
+                        />
                     </div>
                 )}
 
@@ -1135,10 +1129,19 @@ const PublicProgramDetail = () => {
                         )}
                         
                         <div className="p-4 flex flex-col gap-2">
-                            {notice.community_enabled&&(isInternalViewer||hasConfirmedApplication)&&<button type="button" onClick={openProgramCommunity}
-                                className="h-12 w-full rounded-2xl border border-emerald-100 bg-emerald-50 text-sm font-bold text-emerald-700 hover:bg-emerald-100">커뮤니티</button>}
-                            {!notice.is_recruiting && !usesDailySessionRsvp(notice) ? (
-                                <div className="w-full rounded-2xl bg-emerald-50 py-4 text-center text-sm font-black text-emerald-700">신청 없이 참여할 수 있어요</div>
+                            {notice.guest_properties?.linked_challenge_id && !isInternalViewer && !isRegistered && (
+                                <p className="text-xs leading-relaxed text-slate-600">
+                                    프로그램 참가가 확정되면 연결된 챌린지에도 자동 신청돼요. 챌린지의 모집 기간, 신청 자격, 정원이 적용돼요.
+                                </p>
+                            )}
+                            {showCommunityButton && (
+                                <button type="button" onClick={openProgramCommunity} disabled={!canOpenCommunity}
+                                    className="min-h-12 w-full rounded-2xl border border-emerald-100 bg-emerald-50 px-3 py-2 text-sm font-bold text-emerald-700 enabled:hover:bg-emerald-100 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-600">
+                                    {canOpenCommunity ? '커뮤니티' : '프로그램이 공개되면 커뮤니티에 입장할 수 있어요.'}
+                                </button>
+                            )}
+                            {needsNoApplication ? (
+                                !isUnlistedFreeChallenge && <div className="w-full rounded-2xl bg-emerald-50 py-4 text-center text-sm font-black text-emerald-700">신청 없이 참여할 수 있어요</div>
                             ) : isInternalViewer ? (
                                 <button
                                     type="button"

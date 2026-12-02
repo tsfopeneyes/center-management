@@ -68,7 +68,9 @@ const ProgramCard = ({ program, onClick, compact = false, tourTarget, tourLabel 
         if (!program.is_challenge && isRecurringProgram(program)) {
             const start = formatDateOnly(program.program_start_date);
             const end = formatDateOnly(program.program_end_date);
-            return `${start} ~ ${end} · 매주 ${formatProgramDays(program.program_days)}`;
+            const range = start && end && start !== end ? `${start} ~ ${end}` : (start || end);
+            const weekdays = formatProgramDays(program.program_days);
+            return [range, weekdays && `매주 ${weekdays}`].filter(Boolean).join(' · ') || '일정 미정';
         }
         if (!program.is_challenge) return formatDate(program.program_date);
         const start = formatDateOnly(program.program_start_date || program.program_date);
@@ -81,10 +83,10 @@ const ProgramCard = ({ program, onClick, compact = false, tourTarget, tourLabel 
     };
 
     const formatProgramDays = (daysArray) => {
-        if (!daysArray || daysArray.length === 0) return '요일 미지정';
+        if (!Array.isArray(daysArray)) return '';
         const labels = ['일', '월', '화', '수', '목', '금', '토'];
-        const sortedDays = [...daysArray].sort((a, b) => a - b);
-        return sortedDays.map(d => labels[d]).join(', ');
+        const sortedDays = [...new Set(daysArray.map(String).filter(day => /^[0-6]$/.test(day)))].sort();
+        return sortedDays.map(day => labels[day]).join(', ');
     };
 
 
@@ -158,7 +160,9 @@ const ProgramCard = ({ program, onClick, compact = false, tourTarget, tourLabel 
                                             const s = new Date(start);
                                             const e = new Date(end);
                                             if (!isNaN(s.getTime()) && !isNaN(e.getTime())) {
-                                                return `${s.getMonth() + 1}/${s.getDate()} ~ ${e.getMonth() + 1}/${e.getDate()} · 매주 ${formatProgramDays(program.program_days)}`;
+                                                const range = `${s.getMonth() + 1}/${s.getDate()} ~ ${e.getMonth() + 1}/${e.getDate()}`;
+                                                const weekdays = formatProgramDays(program.program_days);
+                                                return weekdays ? `${range} · 매주 ${weekdays}` : range;
                                             }
                                         }
                                         
@@ -172,7 +176,8 @@ const ProgramCard = ({ program, onClick, compact = false, tourTarget, tourLabel 
                                                     : dateLabel;
                                             }
                                         }
-                                        return `매주 ${formatProgramDays(program.program_days)}`;
+                                        const weekdays = formatProgramDays(program.program_days);
+                                        return weekdays ? `매주 ${weekdays}` : '일정 미정';
                                     })()}
                                 </span>
                             </div>

@@ -148,45 +148,70 @@
     #root:empty {
       min-height: 100vh;
       min-height: 100svh;
-      position: relative;
-      overflow: hidden;
-      background:
-        radial-gradient(circle at 88% 18%, #F8DF53 0 7.5vw, transparent 7.7vw),
-        radial-gradient(circle at 81% 74%, rgba(232, 138, 172, 0.72) 0 4.5vw, transparent 4.7vw),
-        #F7EFE2;
-    }
-
-    #root:empty::before {
-      content: "";
-      position: absolute;
-      inset: 50% auto auto 50%;
-      width: min(72vw, 430px);
-      aspect-ratio: 16 / 11;
-      transform: translate(-50%, -54%);
-      background: url('/brand/center/character-group.png') center / contain no-repeat;
-    }
-
-    #root:empty::after {
-      content: "SCI CENTER";
-      position: absolute;
-      left: 50%;
-      bottom: max(32px, env(safe-area-inset-bottom));
-      transform: translateX(-50%);
-      color: #CF3A27;
-      font: 900 15px/1 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      letter-spacing: -0.03em;
-      white-space: nowrap;
     }
 
     body {
       margin: 0;
       background: #F7EFE2;
     }
+
+    #program-link-recovery:not([hidden]) {
+      position: fixed;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      left: 0;
+      z-index: 1000;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      background: #F7EFE2;
+      color: #191f28;
+      font: 16px/1.5 system-ui, sans-serif;
+      text-align: center;
+    }
+
+    #program-link-recovery h1 { margin: 0 0 8px; font-size: 20px; }
+    #program-link-recovery p { margin: 0 0 20px; }
+    #program-link-recovery a { display: inline-block; margin: 4px; padding: 8px 12px; color: #a42e20; font-weight: 700; text-decoration: underline; }
   </style>
 </head>
 
 <body>
   <div id="root"></div>
+  <aside id="program-link-recovery" hidden aria-labelledby="program-link-recovery-title">
+    <div>
+      <h1 id="program-link-recovery-title">프로그램이 아직 열리지 않았어요</h1>
+      <p>다시 열거나 학생용 홈에서 계속할 수 있어요.</p>
+      <a id="retry-program-link" href="#">프로그램 다시 열기</a>
+      <a href="/student?preview=1">학생용 홈</a>
+    </div>
+  </aside>
+  <script>
+    (function () {
+      var path = window.location.pathname;
+      var isProgramLink = function () {
+        return /^\/(24GIFTS|24CHALLENGE)\/?$/i.test(window.location.pathname)
+          || (/^\/p\/[^/]+\/?$/.test(window.location.pathname)
+            && /(?:^|[?&])view=public(?:&|$)/.test(window.location.search));
+      };
+      if (!isProgramLink()) return;
+
+      var root = document.getElementById('root');
+      var recovery = document.getElementById('program-link-recovery');
+      document.getElementById('retry-program-link').href = path + '?view=public&retry=' + Date.now();
+      var timer = window.setTimeout(function () {
+        if (isProgramLink() && !root.querySelector('[data-program-link-ready]')) recovery.hidden = false;
+      }, 10000);
+      var observer = new MutationObserver(function () {
+        if (isProgramLink() && !root.querySelector('[data-program-link-ready]')) return;
+        window.clearTimeout(timer);
+        recovery.hidden = true;
+        observer.disconnect();
+      });
+      observer.observe(root, { childList: true, subtree: true });
+    })();
+  </script>
   <script type="module" src="/src/main.jsx"></script>
 </body>
 

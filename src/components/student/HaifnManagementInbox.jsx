@@ -128,7 +128,12 @@ export default function HaifnManagementInbox({ currentUser, onPendingChange }) {
             {selected.status === 'DONE' && <button type="button" disabled={busy} onClick={() => void perform(() => haifnManagementApi.setStatus(selectedId, 'OPEN', null))} className="rounded-full border border-[#E7D8C4] px-3 py-2 text-xs font-bold text-[#71665C]">다시 열기</button>}
             {selected.assigned_to !== currentUser.id && <button type="button" disabled={busy} onClick={() => void perform(() => haifnManagementApi.setStatus(selectedId, 'IN_PROGRESS', currentUser.id))} className="rounded-full border border-[#E7D8C4] px-3 py-2 text-xs font-bold text-[#71665C]">내가 응대</button>}
         </div>
-        <form onSubmit={send} className="flex gap-2 border-t border-[#E7D8C4] bg-[#FFFDF9] p-3 pb-[max(12px,env(safe-area-inset-bottom))]"><input value={draft} onChange={event => setDraft(event.target.value)} maxLength={1000} placeholder="방문자에게 답장" aria-label="방문자에게 답장" className="min-w-0 flex-1 rounded-2xl bg-[#F2ECE5] px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-[#CF3A27]/20" /><button type="submit" disabled={busy || !draft.trim()} className="rounded-2xl bg-[#CF3A27] p-3 text-white disabled:bg-[#D7CCC3]" aria-label="답장 보내기"><Send size={20} /></button></form>
+        <form onSubmit={send} className="flex shrink-0 items-end gap-2 border-t border-[#E7D8C4] bg-[#FFFDF9] p-3 pb-[max(12px,env(safe-area-inset-bottom))]">
+            <textarea value={draft} onChange={event => setDraft(event.target.value)} rows={2} maxLength={1000} enterKeyHint="enter"
+                placeholder="방문자에게 답장" aria-label="방문자에게 답장"
+                className="min-h-11 max-h-32 min-w-0 flex-1 resize-none overflow-y-auto rounded-2xl bg-[#F2ECE5] px-4 py-3 text-base leading-5 outline-none [field-sizing:content] focus:ring-2 focus:ring-[#CF3A27]/20 md:text-sm" />
+            <button type="submit" disabled={busy || !draft.trim()} className="rounded-2xl bg-[#CF3A27] p-3 text-white disabled:bg-[#D7CCC3]" aria-label="답장 보내기"><Send size={20} /></button>
+        </form>
     </div>;
 
     return <div className="min-h-0 flex-1 overflow-y-auto p-4">

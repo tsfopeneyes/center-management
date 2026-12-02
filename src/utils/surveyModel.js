@@ -41,6 +41,13 @@ export function recommendationsFor(definition, answers = {}) {
     }
     return recommendations;
 }
+export function surveyTemplateDefinition(definition, fallbackTitle = '') {
+    const title = (definition?.title || fallbackTitle).trim();
+    return {
+        title: title ? `${title} 템플릿` : '',
+        questions: JSON.parse(JSON.stringify(definition?.questions || [])),
+    };
+}
 export function validateDefinition(definition) {
     if (!definition.title?.trim()) return '설문 제목을 입력해 주세요.';
     if (!definition.questions?.length) return '질문을 하나 이상 추가해 주세요.';

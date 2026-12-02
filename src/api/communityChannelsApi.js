@@ -1,3 +1,4 @@
+import { isFreeParticipationChallenge } from '../utils/challengeParticipation';
 import { supabase } from '../supabaseClient';
 import { fetchAllPages } from '../utils/fetchAllPages';
 import { userApi } from './userApi';
@@ -12,6 +13,7 @@ const postSelect = `id,channel_id,author_id,content,is_hidden,is_announcement,an
     community_channel_comments(id,content,created_at,user_id,author:users!user_id(id,name,school,profile_image_url),community_channel_comment_reactions(user_id,emoji,users(id,name,school,profile_image_url)))`;
 
 const missingRpc = error => ['PGRST202', '42883'].includes(error?.code);
+const notificationFields = 'notify_new_posts,notify_announcements,notify_comments,notify_mentions';
 
 export const communityChannelsApi = {
     async fetchProgramInvite(noticeId) {
@@ -48,7 +50,9 @@ export const communityChannelsApi = {
         return data;
     },
 
-    async fetchChallengeAccess(noticeId, userId) {
+    async fetchChallengeAccess(notice, userId) {
+        if (isFreeParticipationChallenge(notice)) return Boolean(userId);
+        const noticeId = notice.id;
         const { data, error } = await supabase.from('notice_responses')
             .select('user_id')
             .eq('notice_id', noticeId).eq('user_id', userId).eq('status', 'JOIN')
@@ -59,7 +63,7 @@ export const communityChannelsApi = {
 
     async fetchChallengeNotice(noticeId) {
         const { data, error } = await supabase.from('notices')
-            .select('id,title,program_start_date,program_end_date,is_challenge,challenge_format,community_enabled,is_recruiting,host_id,host_ids,hosts')
+            .select('id,title,program_start_date,program_end_date,is_challenge,challenge_format,community_enabled,is_recruiting,program_status,guest_properties,host_id,host_ids,hosts')
             .eq('id', noticeId).single();
         if (error) throw error;
         return data;
@@ -146,6 +150,23 @@ export const communityChannelsApi = {
         return data;
     },
 
+    async fetchNotificationSettings(channelId) {
+        const { data, error } = await supabase.from('community_channels')
+            .select(notificationFields)
+            .eq('id', channelId).single();
+        if (error) throw error;
+        return data;
+    },
+
+    async saveNotificationSettings(channelId, changes) {
+        const { data, error } = await supabase.from('community_channels')
+            .update({ ...changes, updated_at: new Date().toISOString() })
+            .eq('id', channelId)
+            .select(notificationFields).single();
+        if (error) throw error;
+        return data;
+    },
+
     async updateChannelStatus(channelId, status) {
         const { error } = await supabase.from('community_channels').update({ status, updated_at: new Date().toISOString() }).eq('id', channelId);
         if (error) throw error;
@@ -199,7 +220,7 @@ export const communityChannelsApi = {
         if (channel.source_notice_id) {
             const notice = await this.fetchChallengeNotice(channel.source_notice_id);
             const isStaff = isAdminOrStaff(await userApi.fetchUser(authorId));
-            if (notice.is_challenge && (missionId || !isStaff) && !await this.fetchChallengeAccess(notice.id, authorId)) {
+            if (notice.is_challenge && (missionId || !isStaff) && !await this.fetchChallengeAccess(notice, authorId)) {
                 throw new Error('챌린지 신청 확정자만 미션과 자유글을 작성할 수 있어요.');
             }
         }

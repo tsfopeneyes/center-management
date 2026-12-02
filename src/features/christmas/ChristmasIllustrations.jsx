@@ -102,36 +102,108 @@ const desktop = [
     ['snowman', 'plum', 88, 67, 109, 10], ['bauble', 'sage', 77, 90, 72, -13],
     ['sparkles', 'honey', 72, 74, 70, 0], ['sparkles', 'honey', 35, 16, 60, 0],
     ['sparkles', 'honey', 67, 18, 57, 0],
+    ['bauble', 'sage', 34, 31, 51, -13], ['sparkles', 'honey', 62, 37, 43, 1],
+    ['candy', 'berry', 42, 80, 52, -20], ['tree', 'honey', 62, 78, 58, 18],
 ]
 
 const portrait = [
     [11, 11], [26, 7], [11, 40], [20, 25], [10, 64], [12, 82], [24, 93], [34, 87],
     [89, 11], [75, 8], [89, 36], [82, 27], [88, 63], [74, 91], [79, 75], [22, 52], [78, 52],
+    [30, 31], [72, 43], [31, 80], [68, 73],
 ]
 
-function Illustration({ piece, index }) {
+const compactPieces = [
+    ['bauble', 'honey', 9, 22, 66, -14], ['sparkles', 'honey', 92, 21, 51, 1],
+    ['candy', 'berry', 10, 76, 65, -14], ['tree', 'sage', 91, 76, 70, 12],
+]
+
+export function drawChristmasMotif(context, shape, tone) {
+    context.save()
+    context.lineCap = 'round'
+    context.lineJoin = 'round'
+    motifs[shape](context, palette[tone])
+    context.restore()
+}
+
+export function EvergreenCorners() {
+    const branch = useRef(null)
+    useEffect(() => {
+        const ctx = branch.current.getContext('2d')
+        ctx.setTransform(2, 0, 0, 2, 0, 0)
+        ctx.clearRect(0, 0, 320, 96)
+        ctx.lineCap = 'round'
+        function sprig(x, y, length, angle) {
+            ctx.save()
+            ctx.translate(x, y)
+            ctx.rotate(angle)
+            draw(ctx, `M0 0 Q${length / 2} -3 ${length} 0`, null, '#53654a', 1.6)
+            for (let i = 0; i < 12; i++) {
+                const base = i * length / 13
+                const tip = 14 * (1 - i / 15)
+                draw(ctx, `M${base} 0 q5 -3 ${tip} -${tip} M${base + 1} 0 q6 4 ${tip + 1} ${tip}`, null,
+                    i % 3 === 0 ? '#829571' : '#355b4a', 1.9)
+            }
+            ctx.restore()
+        }
+        function corner() {
+            sprig(-6, 9, 83, -.04)
+            sprig(-3, 11, 63, .48)
+            sprig(2, 11, 47, 1.05)
+            for (const [x, y] of [[22, 18], [30, 20], [25, 25]]) {
+                ctx.fillStyle = '#a43c47'
+                ctx.beginPath()
+                ctx.arc(x, y, 4, 0, Math.PI * 2)
+                ctx.fill()
+            }
+        }
+        corner()
+        ctx.save()
+        ctx.translate(320, 0)
+        ctx.scale(-1, 1)
+        corner()
+        ctx.restore()
+        draw(ctx, 'M273 12 L273 44 M250 6 L250 29', null, '#b38d4e', 1)
+        for (const [x, y, scale, colour] of [[273, 40, .19, 'berry'], [250, 26, .13, 'honey']]) {
+            ctx.save()
+            ctx.translate(x - 64 * scale, y)
+            ctx.scale(scale, scale)
+            drawChristmasMotif(ctx, 'bauble', colour)
+            ctx.restore()
+        }
+    }, [])
+    return <canvas className="christmas-evergreen" ref={branch} width="640" height="192" aria-hidden="true" />
+}
+
+function Illustration({ piece, position, index }) {
     const canvas = useRef(null)
     const [shape, tone, x, y, size, angle] = piece
     useEffect(() => {
         const ctx = canvas.current.getContext('2d')
         ctx.setTransform(2, 0, 0, 2, 0, 0)
         ctx.clearRect(0, 0, 128, 128)
-        ctx.lineCap = 'round'
-        ctx.lineJoin = 'round'
-        motifs[shape](ctx, palette[tone])
+        drawChristmasMotif(ctx, shape, tone)
     }, [shape, tone])
     return <canvas ref={canvas} width="256" height="256" className="christmas-illustration"
         style={{
-            '--x': `${x}%`, '--y': `${y}%`, '--portrait-x': `${portrait[index][0]}%`,
-            '--portrait-y': `${portrait[index][1]}%`, '--piece-size': size,
+            '--x': `${x}%`, '--y': `${y}%`, '--portrait-x': `${position?.[0] ?? x}%`,
+            '--portrait-y': `${position?.[1] ?? y}%`, '--piece-size': size,
             '--angle': `${angle}deg`, '--delay': `-${index * 1.37}s`,
         }} />
 }
 
-export default function ChristmasIllustrations() {
+const surroundPieces = [
+    ['stocking', 'berry', 11, 19, 75, -19], ['sparkles', 'honey', 31, 11, 44, 8],
+    ['bauble', 'honey', 86, 16, 57, 14], ['candy', 'berry', 91, 46, 57, 19],
+    ['sparkles', 'honey', 9, 49, 40, 4], ['snowman', 'sage', 12, 78, 67, -11],
+    ['tree', 'sage', 87, 83, 76, 12], ['sparkles', 'honey', 43, 90, 40, -5],
+]
+
+export default function ChristmasIllustrations({ compact = false, surround = false, exhibition = false }) {
+    const pieces = exhibition ? desktop.filter((_, i) => [0, 1, 2, 4, 5, 8, 9, 10, 12, 14].includes(i)) : surround ? surroundPieces : compact ? compactPieces : desktop
     return (
-        <div className="christmas-illustrations" aria-hidden="true">
-            {desktop.map((piece, index) => <Illustration key={index} piece={piece} index={index} />)}
+        <div className={`christmas-illustrations${compact ? ' christmas-illustrations-compact' : ''}`} aria-hidden="true">
+            {pieces.map((piece, index) =>
+                <Illustration key={index} piece={piece} index={index} position={pieces === desktop ? portrait[index] : undefined} />)}
         </div>
     )
 }

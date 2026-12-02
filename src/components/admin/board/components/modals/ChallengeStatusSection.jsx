@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import PropTypes from 'prop-types';
 import { Award, CheckCircle, Clock, FileText, Check, X as XIcon } from 'lucide-react';
 import { supabase } from '../../../../../supabaseClient';
+import { isFreeParticipationChallenge } from '../../../../../utils/challengeParticipation';
 import { getChallengeProgress } from '../../../../../utils/challengeProgress';
 
 const ChallengeStatusSection = ({ notice, participantList, onRefresh, onUserClick, onOpenMissionPosts }) => {
@@ -49,7 +50,7 @@ const ChallengeStatusSection = ({ notice, participantList, onRefresh, onUserClic
                         챌린지 미션 인증 및 진행도 관리
                     </h3>
                     <p className="mt-1 text-sm text-slate-600">
-                        전체 도전자 {challengers.length}명 / 성공 {challengers.filter(student => getChallengeProgress(notice, student.challenge_submissions || []).isSuccess).length}명 / 성공 기준 {getChallengeProgress(notice).threshold}회
+                        전체 도전자 {challengers.length}명 / 성공 {challengers.filter(student => getChallengeProgress(notice, student.challenge_submissions || []).isSuccess).length}명{!isFreeParticipationChallenge(notice) && <> / 성공 기준 {getChallengeProgress(notice).threshold}회</>}
                     </p>
                 </div>
             </div>

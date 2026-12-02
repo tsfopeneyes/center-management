@@ -1,6 +1,6 @@
 import { getUserCategory } from './userCategory.js';
 
-export const USER_GROUPS = ['청소년', '졸업생', 'STAFF', '게스트'];
+export const USER_GROUPS = ['리더', '청소년', '졸업생', 'STAFF', '게스트'];
 export const GRADE_OPTIONS = ['중1', '중2', '중3', '고1', '고2', '고3'];
 export const VISIT_OPTIONS = [['ALL', '전체'], ['7D', '최근 7일'], ['30D', '최근 30일'], ['90D', '최근 90일'], ['OLD_30D', '30일 이상 미방문'], ['NONE', '방문 기록 없음']];
 export const defaultUserFilters = () => ({ groups: [], region: 'ALL', leader: 'ALL', schoolChurch: 'ALL', joined: 'ALL', start: '', end: '', visit: 'ALL', grades: [] });
@@ -45,7 +45,7 @@ export function buildLastCenterVisits(logs, now = new Date()) {
 }
 export function matchesAdminUser(user, filters, search = '', now = new Date(), lastVisits = new Map()) {
     if (user.status === 'withdrawn') return false;
-    const group = baseUserGroup(user);
+    const group = getUserCategory(user);
     if (filters.groups.length ? !filters.groups.includes(group) : group === '게스트') return false;
     if (filters.region !== 'ALL' && user.schoolRegion !== filters.region) return false;
     if (filters.leader !== 'ALL' && Boolean(user.is_leader) !== (filters.leader === 'YES')) return false;

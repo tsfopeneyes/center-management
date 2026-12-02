@@ -26,24 +26,7 @@ import ChallengeCommunityModal from '../../student/modals/ChallengeCommunityModa
 // Constants
 import { CATEGORIES } from './utils/constants';
 
-const isNoticeFutureOrOngoing = (notice) => {
-    const today = new Date().toISOString().split('T')[0];
-    if (notice.is_recruiting === false) {
-        const endDate = notice.program_end_date || notice.program_start_date || notice.program_date;
-        if (endDate) {
-            const endDateStr = endDate.match(/\d{4}-\d{2}-\d{2}/) ? endDate.match(/\d{4}-\d{2}-\d{2}/)[0] : endDate;
-            return endDateStr >= today;
-        }
-    } else {
-        if (notice.program_date) {
-            const dateStr = notice.program_date.match(/\d{4}-\d{2}-\d{2}/) ? notice.program_date.match(/\d{4}-\d{2}-\d{2}/)[0] : notice.program_date;
-            return dateStr >= today;
-        }
-    }
-    return true;
-};
-
-const AdminBoard = ({ mode = CATEGORIES.NOTICE, setActiveMenu, initialNoticeId, onInitialNoticeOpened }) => {
+const AdminBoard = ({ mode = CATEGORIES.NOTICE, users, fetchData, setActiveMenu, initialNoticeId, onInitialNoticeOpened }) => {
     const [notices, setNotices] = useState([]);
     const [loading, setLoading] = useState(true);
     
@@ -505,9 +488,11 @@ const AdminBoard = ({ mode = CATEGORIES.NOTICE, setActiveMenu, initialNoticeId, 
                 <ParticipantModal 
                     notice={modalNotice.notice || modalNotice}
                     user={adminUser}
+                    accountMergeUsers={users}
                     initialView={modalNotice.initialView}
                     onClose={handleCloseParticipants}
                     onRefresh={() => fetchNotices()}
+                    onAccountMerge={fetchData}
                 />
             )}
 
@@ -554,16 +539,10 @@ const AdminBoard = ({ mode = CATEGORIES.NOTICE, setActiveMenu, initialNoticeId, 
                     onResponse={() => {}}
                     onUpdate={async (updated, isAlreadySaved = false) => {
                         try {
-                            let finalUpdate = { ...updated };
-                            if (updated.category === 'PROGRAM' && updated.program_status === 'COMPLETED') {
-                                if (isNoticeFutureOrOngoing(updated)) {
-                                    finalUpdate.program_status = 'ACTIVE';
-                                }
-                            }
                             if (!isAlreadySaved) {
-                                await noticesApi.update(finalUpdate.id, finalUpdate);
+                                await noticesApi.update(updated.id, updated);
                             }
-                            setViewNotice(finalUpdate);
+                            setViewNotice(updated);
                             fetchNotices();
                         } catch (err) {
                             console.error('onUpdate error:', err);

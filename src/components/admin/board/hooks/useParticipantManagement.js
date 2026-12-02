@@ -4,6 +4,7 @@ import { userApi } from '../../../../api/userApi';
 import { noticesApi } from '../../../../api/noticesApi';
 import { startOfDay } from 'date-fns';
 import { getKstDateString, usesDailySessionRsvp } from '../../../../utils/dailyProgramSessions';
+import { isFreeParticipationChallenge } from '../../../../utils/challengeParticipation';
 import { challengeMissionsApi } from '../../../../api/challengeMissionsApi';
 import { programSessionsApi } from '../../../../api/programSessionsApi';
 import { programApplicationsApi } from '../../../../api/programApplicationsApi';
@@ -197,6 +198,19 @@ const useParticipantManagement = (selectedNotice, onRefreshData) => {
                     });
                 });
                 await publishList(list);
+            } else if (isFreeParticipationChallenge(notice)) {
+                setSelectedSessionId(null);
+                setIsLegacyParticipantView(false);
+                const [roster, submissions] = await Promise.all([
+                    challengeMissionsApi.fetchFreeChallengeRoster(notice.id),
+                    challengeMissionsApi.fetchSubmissions(notice.id, 'ONLINE', { freeParticipation: true }),
+                ]);
+                await publishList({
+                    JOIN: roster.participants.map(({ users }) => ({
+                        ...users, challenge_submissions: submissions.filter(item => item.participant_id === users.id),
+                    })),
+                    DECLINE: [], UNDECIDED: [], WAITLIST: [],
+                });
             } else if (notice.is_recruiting === false) {
                 setSelectedSessionId(null);
                 setIsLegacyParticipantView(false);
@@ -236,7 +250,6 @@ const useParticipantManagement = (selectedNotice, onRefreshData) => {
             } else {
                 setSelectedSessionId(null);
                 setIsLegacyParticipantView(false);
-                // 신청 프로그램 (기존 동일)
                 const challengeSubmissions = notice.is_challenge
                     ? await challengeMissionsApi.fetchSubmissions(notice.id, notice.challenge_format || 'OFFLINE')
                     : [];

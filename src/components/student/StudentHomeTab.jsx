@@ -94,6 +94,7 @@ const StudentHomeTab = ({
     const isGuest = user?.user_group === '게스트';
     const [coffeeChatClock, setCoffeeChatClock] = useState(() => Date.now());
     const [homeContents, setHomeContents] = useState([]);
+    const singleHomeContent = homeContents.length === 1;
     const [selectedContent, setSelectedContent] = useState(null);
     const contentScrollRef = useRef(null);
     const contentDragRef = useRef({ active: false, startX: 0, scrollLeft: 0, moved: false });
@@ -822,15 +823,14 @@ const StudentHomeTab = ({
                         );
                     }
 
-                    return null;
-                })}
-                {homeContents.length > 0 && (
-                    <section className="rounded-toss-xl bg-white p-5 shadow-toss-standard">
+                    if (item.id !== 'contents' || homeContents.length === 0) return null;
+                    return (
+                    <section key={item.id} className="rounded-toss-xl bg-white p-5 shadow-toss-standard">
                         <div className="mb-4 flex items-start justify-between">
                             <div className="flex items-center gap-3">
                                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-tossWarning/10 text-tossWarning"><Store size={18} /></div>
                                 <div>
-                                    <h3 className="text-[15px] font-bold leading-tight text-tossGrey900">콘텐츠</h3>
+                                    <h3 className="text-[15px] font-bold leading-tight text-tossGrey900">{item.label}</h3>
                                     <p className="mt-0.5 text-[11px] font-semibold text-tossGrey500">센터에서 자유롭게 누릴 수 있는 다채로운 경험!</p>
                                 </div>
                             </div>
@@ -844,26 +844,30 @@ const StudentHomeTab = ({
                         </div>
                         <div
                             ref={contentScrollRef}
-                            className="no-swipe flex cursor-grab snap-x gap-3 overflow-x-auto pb-1 active:cursor-grabbing"
+                            className={singleHomeContent ? 'pb-1' : 'no-swipe flex cursor-grab snap-x gap-3 overflow-x-auto pb-1 active:cursor-grabbing'}
                             style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
-                            onMouseDown={startContentDrag}
-                            onMouseMove={moveContentDrag}
-                            onMouseUp={endContentDrag}
-                            onMouseLeave={endContentDrag}
+                            onMouseDown={singleHomeContent ? undefined : startContentDrag}
+                            onMouseMove={singleHomeContent ? undefined : moveContentDrag}
+                            onMouseUp={singleHomeContent ? undefined : endContentDrag}
+                            onMouseLeave={singleHomeContent ? undefined : endContentDrag}
                         >
                             {homeContents.map(item => (
                                 <article
                                     key={item.id}
                                     onClick={() => {
-                                        if (!contentDragRef.current.moved) setSelectedContent(item);
+                                        if (singleHomeContent || !contentDragRef.current.moved) setSelectedContent(item);
                                     }}
-                                    className="w-[220px] shrink-0 snap-start cursor-pointer select-none overflow-hidden rounded-2xl border border-tossGrey100 bg-white shadow-sm transition active:scale-[0.98]"
+                                    className={`cursor-pointer select-none overflow-hidden rounded-2xl border border-tossGrey100 bg-white shadow-sm transition active:scale-[0.98] ${singleHomeContent ? 'w-full' : 'w-[220px] shrink-0 snap-start'}`}
                                 >
-                                    <div className="flex aspect-[11/10] w-full items-center justify-center overflow-hidden bg-tossGrey50">
-                                        {item.image_url ? <ContentImage src={item.image_url} alt={item.name} draggable="false" fit="cover" className="h-full w-full" imageClassName="h-full" /> : <Store size={30} className="text-[#CF3A27]" />}
-                                    </div>
+                                    {singleHomeContent && item.image_url ? (
+                                        <ContentImage src={item.image_url} alt={item.name} draggable="false" fit="natural" />
+                                    ) : (
+                                        <div className={`flex w-full items-center justify-center overflow-hidden bg-tossGrey50 ${singleHomeContent ? 'aspect-video max-h-[360px]' : 'aspect-[11/10]'}`}>
+                                            {item.image_url ? <ContentImage src={item.image_url} alt={item.name} draggable="false" fit="cover" className="h-full w-full" imageClassName="h-full" /> : <Store size={30} className="text-[#CF3A27]" />}
+                                        </div>
+                                    )}
                                     <div className="p-4">
-                                        <h4 className="line-clamp-1 font-extrabold text-tossGrey900">{item.name}</h4>
+                                        <h4 className={`font-extrabold text-tossGrey900 ${singleHomeContent ? 'break-words text-lg' : 'line-clamp-1'}`}>{item.name}</h4>
                                         {item.short_description && <p className="mt-1 line-clamp-2 min-h-9 text-[11px] font-medium leading-relaxed text-tossGrey500">{item.short_description}</p>}
                                         <div className="mt-3 flex items-center gap-1.5 border-t border-tossGrey100 pt-3 text-[11px] font-bold text-tossGrey600"><MapPin size={13} />{item.location}</div>
                                     </div>
@@ -871,7 +875,8 @@ const StudentHomeTab = ({
                             ))}
                         </div>
                     </section>
-                )}
+                    );
+                })}
             </div>
 
             {selectedContent&&<ContentPostModal post={selectedContent} onClose={()=>setSelectedContent(null)}/>}

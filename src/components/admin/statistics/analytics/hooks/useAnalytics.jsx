@@ -1,3 +1,4 @@
+import { scopeCenterLocations } from '../../../../../utils/centerSpaceScope.js';
 import { useState, useMemo } from 'react';
 import { processAnalyticsData, processProgramAnalytics, processUserAnalytics } from '../../../../../utils/analyticsUtils';
 
@@ -73,17 +74,11 @@ export const useAnalytics = ({ logs, schoolLogs, locations, locationGroups = [],
     const [userSearch, setUserSearch] = useState(''); 
     const [programFilter, setProgramFilter] = useState('ALL'); // 'ALL', 'CENTER', 'SCHOOL_CHURCH'   
     
-    const filteredLocations = useMemo(() => {     
-        if (!locationGroups || locationGroups.length === 0 || selectedLocationGroupId === 'ALL') return locations;     
-        return locations.filter(l => l.group_id === selectedLocationGroupId); 
-    }, [locations, locationGroups, selectedLocationGroupId]);   
-    
-    const filteredLogsForSpace = useMemo(() => {     
-        if (!locationGroups || locationGroups.length === 0 || selectedLocationGroupId === 'ALL') return logs;     
-        const validLocationIds = new Set(filteredLocations.map(l => l.id));     
-        return logs.filter(l => !l.location_id || validLocationIds.has(l.location_id)); 
-    }, [logs, filteredLocations, locationGroups, selectedLocationGroupId]);   
-    
+    const filteredLocations = useMemo(
+        () => scopeCenterLocations(locations, locationGroups, selectedLocationGroupId),
+        [locations, locationGroups, selectedLocationGroupId]
+    );
+
     const spaceData = useMemo(() => {
         if (viewMode !== 'SPACE') return { summary: {}, charts: {}, logs: [] };
         const currentDate = new Date(selectedYear, selectedMonth, selectedDay);     
@@ -143,7 +138,6 @@ export const useAnalytics = ({ logs, schoolLogs, locations, locationGroups = [],
         programFilter, setProgramFilter,
         
         filteredLocations,
-        filteredLogsForSpace,
         spaceData,
         rawProgramData,
         programData,

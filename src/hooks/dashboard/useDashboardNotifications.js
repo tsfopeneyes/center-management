@@ -3,6 +3,7 @@ import { supabase } from '../../supabaseClient';
 import { resolveSchoolRegion } from '../../utils/schoolRegionUtils';
 import { recruitmentNotificationGroup } from '../../utils/recruitmentNotificationAudience';
 import { isAdminOrStaff } from '../../utils/userUtils';
+import { PROGRAM_FEEDBACK_REMINDER } from '../../utils/programFeedbackReminder';
 
 export const useDashboardNotifications = (user) => {
     const [notifications, setNotifications] = useState([]);
@@ -139,7 +140,7 @@ export const useDashboardNotifications = (user) => {
                     fetchNotifications(user);
 
                     // Trigger Web Browser Push Notification if target is current user
-                    if ((targetGroup === `USER_${user.id}` || targetGroup?.startsWith('REGION_')) && typeof window !== 'undefined' && 'Notification' in window) {
+                    if (payload.new?.notification_type !== PROGRAM_FEEDBACK_REMINDER && (targetGroup === `USER_${user.id}` || targetGroup?.startsWith('REGION_')) && typeof window !== 'undefined' && 'Notification' in window) {
                         if (Notification.permission === 'granted') {
                             try {
                                 new Notification('새 알림', {

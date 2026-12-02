@@ -77,8 +77,12 @@ function cropToDrawing(canvas, context) {
     const size = Math.ceil(Math.max(longest * 1.15, Math.min(width, height) * .35))
     const output = document.createElement('canvas')
     output.width = output.height = size
-    output.getContext('2d').drawImage(canvas, Math.round((size - left - right - 1) / 2),
-        Math.round((size - top - bottom - 1) / 2))
+    // Copy only the visible rectangle into the padded output with positive offsets.
+    // This avoids clipping a larger source into a smaller canvas on old TV WebViews.
+    const inkWidth = right - left + 1
+    const inkHeight = bottom - top + 1
+    output.getContext('2d').putImageData(context.getImageData(left, top, inkWidth, inkHeight),
+        Math.floor((size - inkWidth) / 2), Math.floor((size - inkHeight) / 2))
     return output
 }
 

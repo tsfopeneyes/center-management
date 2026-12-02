@@ -7,6 +7,26 @@ const preview = import.meta.env.DEV
 const settings = 'haifn_christmas_settings'
 const drawings = 'haifn_christmas_drawings'
 
+let previewConnection
+function localPreviewConnection() {
+    if (!preview) return null
+    if (!previewConnection) {
+        previewConnection = fetch('/__haifn_christmas/network', { cache: 'no-store' }).then(async response => {
+            if (response.status === 404 || response.headers.get('content-type')?.includes('text/html')) {
+                const { browserPreview } = await import('./christmasBrowserPreview')
+                return { store: browserPreview, host: null }
+            }
+            if (!response.ok) throw new Error('christmas_preview_unavailable')
+            const { host } = await response.json()
+            return { store: null, host }
+        }).catch(error => {
+            previewConnection = undefined
+            throw error
+        })
+    }
+    return previewConnection
+}
+
 async function local(path, method = 'GET', body) {
     const response = await fetch(`/__haifn_christmas/${path}`, {
         method,
@@ -35,20 +55,29 @@ export function drawingId() {
 
 export async function participationUrl() {
     const url = new URL(CHRISTMAS_PATH, preview ? window.location.origin : productionOrigin)
-    if (preview && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) {
-        const { host } = await local('network')
+    const connection = await localPreviewConnection()
+    if (connection?.store) return ''
+    if (connection && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) {
+        const { host } = connection
         if (host) url.hostname = host
     }
     return url.href
 }
 
 export const christmasApi = {
+    async isBrowserPreview() {
+        return Boolean((await localPreviewConnection())?.store)
+    },
     async mode() {
+        const connection = await localPreviewConnection()
+        if (connection?.store) return connection.store.mode()
         const result = preview ? await local('mode')
             : await dataFrom(supabase.from(settings).select('mode').eq('singleton', true).single())
         return result.mode
     },
     async submit(id, image) {
+        const connection = await localPreviewConnection()
+        if (connection?.store) return connection.store.submit(id, image)
         try {
             if (preview) await local('drawings', 'POST', { id, image })
             else await dataFrom(supabase.from(drawings).insert({ id, image }))
@@ -57,6 +86,8 @@ export const christmasApi = {
         }
     },
     async list(manage = false) {
+        const connection = await localPreviewConnection()
+        if (connection?.store) return connection.store.list(manage)
         const rows = []
         for (let offset = 0; ; offset += PAGE_SIZE) {
             let page
@@ -74,15 +105,21 @@ export const christmasApi = {
         }
     },
     async image(id, manage = false) {
+        const connection = await localPreviewConnection()
+        if (connection?.store) return connection.store.image(id, manage)
         const result = preview ? await local(`${manage ? 'manage/' : ''}drawings/${id}`)
             : await dataFrom(supabase.from(drawings).select('image').eq('id', id).maybeSingle())
         return result?.image ?? null
     },
-    setMode(mode) {
+    async setMode(mode) {
+        const connection = await localPreviewConnection()
+        if (connection?.store) return connection.store.setMode(mode)
         if (preview) return local('manage/mode', 'PATCH', { mode })
         return dataFrom(supabase.from(settings).update({ mode }).eq('singleton', true).select('mode').single())
     },
-    setStatus(id, status) {
+    async setStatus(id, status) {
+        const connection = await localPreviewConnection()
+        if (connection?.store) return connection.store.setStatus(id, status)
         if (preview) return local(`manage/drawings/${id}`, 'PATCH', { status })
         return dataFrom(supabase.from(drawings).update({ status }).eq('id', id).select('id').single())
     },

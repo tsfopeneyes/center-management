@@ -9,6 +9,7 @@ import TextAlign from '@tiptap/extension-text-align';
 import Highlight from '@tiptap/extension-highlight';
 import { Color } from '@tiptap/extension-color';
 import TextStyle from '@tiptap/extension-text-style';
+import { InlineHeading, applyEditorHeading } from './editorHeading';
 import {
     Bold, Italic, Underline as UnderlineIcon,
     List, ListOrdered, Quote, Heading1, Heading2,
@@ -17,10 +18,11 @@ import {
     Undo, Redo, Highlighter, Code, Pipette
 } from 'lucide-react';
 
-const MenuButton = ({ onClick, isActive, disabled, children, title }) => (
+const MenuButton = ({ onClick, isActive, disabled, children, title, preserveSelection }) => (
     <button
         type="button"
         onClick={onClick}
+        onMouseDown={preserveSelection ? event => event.preventDefault() : undefined}
         disabled={disabled}
         title={title}
         className={`p-2 rounded-lg transition-all ${isActive
@@ -119,6 +121,7 @@ const ModernEditor = ({ content, onChange, placeholder = '내용을 입력하세
             SwapEnter,
             LineHeight,
             StarterKit,
+            InlineHeading,
             Underline,
             Link.configure({
                 openOnClick: false,
@@ -220,8 +223,8 @@ const ModernEditor = ({ content, onChange, placeholder = '내용을 입력하세
                 </div>
 
                 <div className="flex items-center gap-1 border-r border-gray-200 pr-1 mr-1 shrink-0">
-                    <MenuButton onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()} isActive={editor.isActive('heading', { level: 1 })} disabled={isCodeView} title="대제목"><Heading1 size={18} /></MenuButton>
-                    <MenuButton onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()} isActive={editor.isActive('heading', { level: 2 })} disabled={isCodeView} title="소제목"><Heading2 size={18} /></MenuButton>
+                    <MenuButton preserveSelection onClick={() => applyEditorHeading(editor, 1)} isActive={editor.isActive('heading', { level: 1 }) || editor.isActive('inlineHeading', { level: 1 })} disabled={isCodeView} title="대제목"><Heading1 size={18} /></MenuButton>
+                    <MenuButton preserveSelection onClick={() => applyEditorHeading(editor, 2)} isActive={editor.isActive('heading', { level: 2 }) || editor.isActive('inlineHeading', { level: 2 })} disabled={isCodeView} title="소제목"><Heading2 size={18} /></MenuButton>
                 </div>
 
                 <div className="flex items-center gap-1 border-r border-gray-200 pr-1 mr-1 shrink-0">

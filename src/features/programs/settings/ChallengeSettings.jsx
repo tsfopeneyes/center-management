@@ -1,4 +1,5 @@
 import React from 'react';
+import { isFreeParticipationChallenge } from '../../../utils/challengeParticipation';
 import PropTypes from 'prop-types';
 import { MapPin, Target, Trash, Bookmark, Camera, FileText } from 'lucide-react';
 import { v4 as uuidv4 } from 'uuid';
@@ -6,12 +7,25 @@ import { HAIFN_DETAILS } from './programLocationOptions';
 import { getChallengeProgress } from '../../../utils/challengeProgress';
 
 const ChallengeSettings = ({ formData, updateField }) => {
-    const progress = getChallengeProgress({ ...formData, guest_properties: null });
+    const freeParticipation = isFreeParticipationChallenge(formData);
+    const progress = freeParticipation ? null : getChallengeProgress({ ...formData, guest_properties: null });
+    const changeParticipation = ({ target: { value } }) => {
+        updateField('guest_properties', { ...formData.guest_properties, challenge_participation: value });
+        updateField('is_recruiting', value !== 'OPEN');
+        if (value === 'OPEN') updateField('community_enabled', true);
+    };
     return (
         <>
             {formData.is_challenge && (
                 <div className="space-y-4">
                 <div className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
+                    {formData.challenge_format === 'ONLINE' && <label className="mb-4 block text-sm font-bold text-slate-800">챌린지 참여 방식
+                        <select value={freeParticipation ? 'OPEN' : 'APPLICATION'} onChange={changeParticipation} className="mt-2 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold text-slate-700">
+                            <option value="APPLICATION">사전 신청형</option>
+                            <option value="OPEN">자유 참여형</option>
+                        </select>
+                    </label>}
+                    {!freeParticipation && <>
                     <label className="block text-sm font-bold text-slate-800">챌린지 성공 기준
                         <select value={formData.challenge_reward_criterion || 'ALL'} onChange={event => updateField('challenge_reward_criterion', event.target.value)} className="mt-2 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold text-slate-700">
                             <option value="ALL">전체 목표 달성</option>
@@ -25,6 +39,7 @@ const ChallengeSettings = ({ formData, updateField }) => {
                     <p aria-live="polite" className="mt-3 text-sm font-semibold text-slate-800">{progress.description}</p>
                     {progress.total > 0 && progress.threshold > progress.total && <p role="alert" className="mt-2 text-xs text-red-600">성공 횟수가 전체 목표보다 큽니다. 횟수 또는 미션 목표를 조정해주세요.</p>}
                     <p className="mt-2 text-xs leading-5 text-slate-500">기준을 달성하면 바로 성공 메시지를 보여줍니다. 성공 후에도 추가 참여할 수 있으며, 설정된 하이픈은 프로그램 종료 처리 시 한 번 지급합니다.</p>
+                    </>}
                 </div>
                 {(formData.challenge_format !== 'ONLINE' || formData.community_enabled) && <div className="bg-white border border-slate-100 rounded-2xl p-5 shadow-sm space-y-4">
                     <div className="flex items-center gap-2 pb-3 border-b border-slate-100">
@@ -76,7 +91,7 @@ const ChallengeSettings = ({ formData, updateField }) => {
                                                 </div>
                                             </div>
 
-                                            {formData.challenge_format === 'ONLINE' && (
+                                            {formData.challenge_format === 'ONLINE' && !freeParticipation && (
                                                 <div className="grid grid-cols-1 gap-3 rounded-xl border border-blue-100 bg-blue-50/40 p-3">
                                                     <label className="text-xs font-bold text-slate-600">수행 방식
                                                         <select
@@ -230,12 +245,12 @@ const ChallengeSettings = ({ formData, updateField }) => {
                     </div>
 
                     <div className="pt-4 border-t border-slate-100 space-y-2">
-                        <label className="text-xs font-bold text-slate-500 mb-1 block">성공 기준 달성 시 축하/안내 메시지</label>
+                        <label className="text-xs font-bold text-slate-500 mb-1 block">{freeParticipation ? '챌린지 성공 메시지' : '성공 기준 달성 시 축하/안내 메시지'}</label>
                         <div className="relative bg-slate-50 border border-slate-200/60 rounded-xl overflow-hidden focus-within:border-blue-600 focus-within:bg-white transition-all p-3">
                             <textarea
                                 value={formData.challenge_success_message || ''}
                                 onChange={e => updateField('challenge_success_message', e.target.value)}
-                                placeholder="축하합니다! 챌린지 성공 기준을 달성했어요!"
+                                placeholder={freeParticipation ? '챌린지 성공!' : '축하합니다! 챌린지 성공 기준을 달성했어요!'}
                                 className="w-full h-20 bg-transparent outline-none font-bold text-slate-800 text-xs resize-none"
                             />
                         </div>

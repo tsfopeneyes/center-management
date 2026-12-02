@@ -5,6 +5,7 @@ import { prepareNoticeForEdit } from './noticeHelpers';
 export const prepareProgramDuplicate = (notice, survey = null) => {
     const source = JSON.parse(JSON.stringify(notice));
     const formData = prepareNoticeForEdit(source);
+    delete formData.guest_properties.linked_challenge_id;
     for (const key of Object.keys(formData.guest_properties)) {
         if (key === 'is_ended' || key === 'group_assignments' || key === 'team_shuffle_seed' || key === 'program_button_team_seeds'
             || key.startsWith('community_') || key.startsWith('survey_')

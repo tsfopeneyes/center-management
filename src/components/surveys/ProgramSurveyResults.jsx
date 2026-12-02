@@ -3,6 +3,7 @@ import { BarChart3, MessageSquareText, Star, Users, X } from 'lucide-react';
 import { legacyFeedbackDisplay, feedbackRating } from '../../utils/programFeedbackModel';
 import { optionsOf } from '../../utils/surveyModel';
 import useModalClose from '../../hooks/useModalClose';
+import ProgramFeedbackReminder from './ProgramFeedbackReminder';
 
 // The overview follows the same question-first layout as the legacy report.
 const isAnswered = value => value != null && value !== '' && (!Array.isArray(value) || value.length > 0);
@@ -53,6 +54,7 @@ export default function ProgramSurveyResults({ program, feedbacks = [], onClose,
     return <div role="dialog" aria-modal="true" aria-label="프로그램 설문 결과" className="fixed inset-0 z-[1100] flex items-center justify-center bg-black/50 p-3 md:p-6"><section className="max-h-[94dvh] w-full max-w-5xl overflow-y-auto rounded-[24px] bg-[#f7f8fa] shadow-2xl">
         <header className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-gray-100 bg-white px-5 py-5 md:px-7"><div><p className="text-xs font-bold text-blue-600">프로그램 피드백 결과</p><h2 className="mt-1 text-xl font-black text-gray-900 md:text-2xl">{program?.title}</h2></div><button onClick={onClose} aria-label="닫기" className="rounded-full bg-gray-50 p-2.5 text-gray-500 hover:bg-gray-100"><X size={20} /></button></header>
         <div className="space-y-6 p-4 md:p-7">
+            {program?.id && <ProgramFeedbackReminder key={program.id} noticeId={program.id} />}
             {loading && <p className="rounded-2xl bg-white p-10 text-center text-gray-500">불러오는 중…</p>}
             {error && <p role="alert" className="rounded-2xl bg-red-50 p-4 text-red-600">{error}</p>}
             {!loading && !rows.length && <p className="rounded-2xl bg-white p-10 text-center text-gray-500">아직 응답이 없습니다.</p>}

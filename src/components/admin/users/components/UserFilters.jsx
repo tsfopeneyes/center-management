@@ -15,7 +15,7 @@ function FilterRow({ label, children, hint }) {
 export default function UserFilters({ allLogs = [], searchTerm, setSearchTerm, filters, setFilters, resetFilters, filteredUsers = [], setNotificationModalOpen, fetchData, visitStatus = 'ready', retryVisits, title = '이용자 관리', subtitle = '전체 회원 목록 조회 및 정보 수정', showActions = true, showSearch = true, compact = false }) {
     const [mobileOpen, setMobileOpen] = useState(false);
     const panelId = useId();
-    const update = (key, value) => setFilters(current => ({ ...current, [key]: value, ...(key === 'schoolChurch' && value === 'NO' ? { leader: 'ALL' } : {}) }));
+    const update = (key, value) => setFilters(current => ({ ...current, [key]: value, ...(key === 'groups' ? { leader: 'ALL' } : {}) }));
     const chips = userFilterChips(filters, searchTerm);
     const visitPending = filters.visit !== 'ALL' && visitStatus !== 'ready';
     const detailCount = Number(filters.joined !== 'ALL') + Number(filters.visit !== 'ALL') + Number(Boolean(filters.grades?.length));
@@ -45,10 +45,7 @@ export default function UserFilters({ allLogs = [], searchTerm, setSearchTerm, f
                     <button type="button" className={choiceClass(!filters.groups.length)} aria-pressed={!filters.groups.length} onClick={() => update('groups', [])}>전체</button>
                     {USER_GROUPS.map(group => <button key={group} type="button" className={choiceClass(filters.groups.includes(group))} aria-pressed={filters.groups.includes(group)} onClick={() => update('groups', filters.groups.includes(group) ? filters.groups.filter(item => item !== group) : [...filters.groups, group])}>{group}</button>)}
                 </FilterRow>
-                <div className="grid gap-x-8 lg:grid-cols-[max-content_1fr]">
                 <FilterRow label="스쿨처치">{choices('schoolChurch', [['ALL', '전체'], ['YES', '참여'], ['NO', '미참여']])}</FilterRow>
-                {filters.schoolChurch !== 'NO' && <FilterRow label="리더 여부">{choices('leader', [['ALL', '전체'], ['YES', '리더'], ['NO', '리더 아님']])}</FilterRow>}
-                </div>
             </div>
             <details className="group border-t border-gray-100">
                 <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-sm font-semibold text-gray-600 hover:text-blue-700 focus-visible:outline-blue-600 [&::-webkit-details-marker]:hidden"><SlidersHorizontal size={15} /><span>상세 필터</span>{(detailCount > 0) && <span className="rounded bg-blue-50 px-1.5 py-0.5 text-xs text-blue-800">{detailCount}개 적용</span>}<ChevronDown size={15} className="ml-auto transition-transform group-open:rotate-180" /></summary>

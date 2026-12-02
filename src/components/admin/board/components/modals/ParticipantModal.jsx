@@ -8,13 +8,14 @@ import useModalClose from '../../../../../hooks/useModalClose';
 import AttendanceSection from './AttendanceSection';
 import WalkInSection from './WalkInSection';
 import PollResultsSection from './PollResultsSection';
+import { isFreeParticipationChallenge } from '../../../../../utils/challengeParticipation';
 import ChallengeStatusSection from './ChallengeStatusSection';
 import ChallengeCommunityModal from '../../../../student/modals/ChallengeCommunityModal';
 import UserEditModal from '../../../users/modals/UserEditModal';
 import { supabase } from '../../../../../supabaseClient';
 import { usesDailySessionRsvp } from '../../../../../utils/dailyProgramSessions';
 
-const ParticipantModal = ({ notice, user, onClose, onRefresh, initialView }) => {
+const ParticipantModal = ({ notice, user, onClose, onRefresh, initialView, accountMergeUsers, onAccountMerge }) => {
     const {
         participantList,
         pollModalResults,
@@ -89,6 +90,10 @@ const ParticipantModal = ({ notice, user, onClose, onRefresh, initialView }) => 
     if (!notice) return null;
 
     const hasMultipleViews = Boolean(notice.is_poll || notice.is_challenge);
+    const refreshParticipants = () => {
+        fetchParticipants(notice);
+        onRefresh?.();
+    };
 
     return createPortal(
         <div onClick={event => { if (event.target === event.currentTarget && !selectedUserForModal && !missionPostFilter) onClose(); }} className="fixed inset-0 z-[150] bg-black/50 flex items-center justify-center p-4 md:p-6 ">
@@ -140,7 +145,7 @@ const ParticipantModal = ({ notice, user, onClose, onRefresh, initialView }) => 
                         </div>
                     )}
 
-                    {activeView !== 'poll' && (notice.is_recruiting === false || usesDailySessionRsvp(notice) || availableDates.length > 0) && (
+                    {activeView !== 'poll' && (!isFreeParticipationChallenge(notice) && (notice.is_recruiting === false || usesDailySessionRsvp(notice) || availableDates.length > 0)) && (
                         <div className="flex shrink-0 items-center gap-3 border-b border-slate-100 px-5 py-3 md:px-6">
                             <CalendarDays size={18} className="text-[#CF3A27]" /><label htmlFor="participant-date" className="text-sm font-medium text-slate-600">조회·등록 날짜</label>
                             {availableDates.length > 0 ? (
@@ -213,10 +218,12 @@ const ParticipantModal = ({ notice, user, onClose, onRefresh, initialView }) => 
                 <UserEditModal
                     editingUser={selectedUserForModal}
                     setEditingUser={setSelectedUserForModal}
-                    fetchData={() => {
-                        if (notice) fetchParticipants(notice);
-                        if (onRefresh) onRefresh();
+                    accountMergeUsers={accountMergeUsers}
+                    onAccountMerge={() => {
+                        refreshParticipants();
+                        onAccountMerge?.();
                     }}
+                    fetchData={refreshParticipants}
                 />
             )}
             {missionPostFilter && user && (
@@ -235,6 +242,8 @@ const ParticipantModal = ({ notice, user, onClose, onRefresh, initialView }) => 
 ParticipantModal.propTypes = {
     notice: PropTypes.object.isRequired,
     user: PropTypes.object,
+    accountMergeUsers: PropTypes.arrayOf(PropTypes.object),
+    onAccountMerge: PropTypes.func,
     onClose: PropTypes.func.isRequired,
     onRefresh: PropTypes.func
 };

@@ -2,6 +2,9 @@ import React from "react";
 
 export default function ContentImage({ src, alt = "", className = "", imageClassName = "", draggable, fit = "contain" }) {
   if (!src) return null;
+  if (fit === "natural") {
+    return <img src={src} alt={alt} draggable={draggable} className={`block h-auto w-full ${className} ${imageClassName}`} />;
+  }
   const cover = fit === "cover";
   return (
     <div className={`relative isolate overflow-hidden ${cover ? "bg-transparent" : "bg-tossGrey50"} ${className}`}>
