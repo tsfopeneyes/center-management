@@ -1,5 +1,5 @@
 import BalancedProgramHostRows from '../components/common/BalancedProgramHostRows';
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import { supabase } from '../supabaseClient';
 import { programFeedbackLoginPath } from '../utils/programFeedbackReminder';
@@ -103,6 +103,20 @@ const PublicProgramDetail = () => {
     const [pollTimeLeft, setPollTimeLeft] = useState('');
     const [isPollExpired, setIsPollExpired] = useState(false);
     const [hostUsers, setHostUsers] = useState([]);
+    const [publicActionBar, setPublicActionBar] = useState(null);
+    const [publicActionBarHeight, setPublicActionBarHeight] = useState(null);
+    useLayoutEffect(() => {
+        if (!publicActionBar) return;
+        const measure = () => setPublicActionBarHeight(Math.ceil(publicActionBar.getBoundingClientRect().height));
+        measure();
+        const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
+        observer?.observe(publicActionBar);
+        if (!observer) window.addEventListener('resize', measure);
+        return () => {
+            observer?.disconnect();
+            if (!observer) window.removeEventListener('resize', measure);
+        };
+    }, [publicActionBar]);
     const introRef = React.useRef(null);
     const hostRef = React.useRef(null);
     const [activeTab, setActiveTab] = useState('intro');
@@ -832,9 +846,13 @@ const PublicProgramDetail = () => {
     const sessionIsPreparing = usesDailySessionRsvp(notice) && (!activeSession || activeSession.voided_at)
         && programRegistrationBlockReason === NO_DAILY_SESSION_REASON;
     const showSessionPreparation = sessionIsPreparing && !canLeaveFeedback;
+    // The public detail has no reaction tray; preserve regular spacing only when hosts are rendered.
+    const compactProgramFooter = notice.category === 'PROGRAM' && hostUsers.length === 0;
 
     return (
-        <div data-program-link-ready className="w-full md:max-w-lg mx-auto min-h-screen bg-white relative pb-48 shadow-2xl">
+        <div data-program-link-ready
+            className={`w-full md:max-w-lg mx-auto min-h-screen bg-white relative shadow-2xl ${compactProgramFooter ? 'pb-28' : 'pb-48'}`}
+            style={compactProgramFooter && publicActionBarHeight ? { paddingBottom: publicActionBarHeight + 16 } : undefined}>
             {/* Header */}
             <div className="h-14 px-4 border-b border-gray-100 flex items-center justify-between bg-white sticky top-0 z-50">
                 <div className="flex items-center gap-3">
@@ -853,7 +871,7 @@ const PublicProgramDetail = () => {
             </div>
 
             {/* Content */}
-            <div className="px-6 py-8">
+            <div className={compactProgramFooter ? 'px-6 pt-8' : 'px-6 py-8'}>
                 <div className="-mx-6 -mt-8">
                     <NoticeCarousel allImages={allImages} />
                 </div>
@@ -954,7 +972,7 @@ const PublicProgramDetail = () => {
                         </h3>
                     </div>
                 )}
-                <div className="prose max-w-none text-gray-800 leading-snug mb-8">
+                <div className={`prose max-w-none text-gray-800 leading-snug ${compactProgramFooter ? 'mb-0' : 'mb-8'}`}>
                     <div dangerouslySetInnerHTML={{ __html: notice.category === 'PROGRAM' ? cleanContent : notice.content }} />
                     {extractUrls(notice.content).map((url, i) => <LinkPreview key={i} url={url} />)}
                 </div>
@@ -1124,7 +1142,7 @@ const PublicProgramDetail = () => {
 
             {usesDailySessionRsvp(notice) && programRegistrationBlockReason && !sessionIsPreparing && <div className="mx-5 mb-6 rounded-2xl bg-blue-50 p-4 text-sm font-semibold text-slate-600">{programRegistrationBlockReason}</div>}
             {/* Bottom Floating Action Bar */}
-            <div className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full md:max-w-lg bg-white/95 backdrop-blur-xl border-t border-gray-100 z-50 safe-area-bottom">
+            <div ref={setPublicActionBar} className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full md:max-w-lg bg-white/95 backdrop-blur-xl border-t border-gray-100 z-50 safe-area-bottom">
                 {showSessionPreparation ? (
                     <div className="p-4">
                         <button type="button" disabled className="min-h-12 w-full cursor-not-allowed rounded-2xl bg-slate-100 px-4 py-3 text-sm font-bold text-slate-600">
